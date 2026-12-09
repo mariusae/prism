@@ -68,3 +68,15 @@ private func graph(_ files: [String: String]) async throws -> (Graph, URL) {
     graph.mark("notes/atlas.md", "archived", false)
     #expect(!graph.isMarked("notes/atlas.md", "archived"))
 }
+
+@MainActor
+@Test func riversArePutInOrderOnTheShelf() async throws {
+    let (graph, root) = try await graph([:])
+    defer { try? FileManager.default.removeItem(at: root) }
+    for name in ["Alpha", "Beta", "Gamma"] { graph.makeRiver(name) }
+    await graph.settle()
+    #expect(graph.shelf().map(\.name) == ["Alpha", "Beta", "Gamma"])
+    graph.order(rivers: ["Gamma", "Alpha", "Beta"])
+    await graph.settle()
+    #expect(graph.shelf().map(\.name) == ["Gamma", "Alpha", "Beta"])
+}

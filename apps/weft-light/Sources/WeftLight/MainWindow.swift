@@ -160,9 +160,9 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
     }
 
     @objc func goToRiver(_ sender: NSMenuItem) {
-        let shelf = graph.shelf()
-        guard sender.tag >= 1, sender.tag <= shelf.count else { return }
-        go(to: .river(shelf[sender.tag - 1].name))
+        let names = sidebar.riverNames
+        guard sender.tag >= 1, sender.tag <= names.count else { return }
+        go(to: .river(names[sender.tag - 1]))
     }
 
     @objc func newNote(_ sender: Any?) {

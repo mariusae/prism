@@ -174,6 +174,50 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
+    // MARK: Rivers put in order, by dragging
+
+    private static let riverType = NSPasteboard.PasteboardType("com.mariusae.weft-light.river")
+
+    /// The rows that can be put in order: the rivers under the heading.
+    private var orderable: Range<Int>? {
+        guard let heading = rows.firstIndex(where: { if case .heading = $0 { true } else { false } }) else { return nil }
+        return (heading + 1)..<rows.count
+    }
+
+    private func riverName(at row: Int) -> String? {
+        guard rows.indices.contains(row), case .place(.river(let name), _, _, _) = rows[row] else { return nil }
+        return name
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+        guard orderable?.contains(row) == true, let name = riverName(at: row) else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(name, forType: Self.riverType)
+        return item
+    }
+
+    func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int, proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
+        guard info.draggingSource as? NSTableView === table, let orderable else { return [] }
+        // Between rows only, and only among the rivers that can be put in order.
+        if operation == .on { tableView.setDropRow(row, dropOperation: .above) }
+        return row >= orderable.lowerBound && row <= orderable.upperBound ? .move : []
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+        guard let orderable, let name = info.draggingPasteboard.string(forType: Self.riverType) else { return false }
+        var names = orderable.compactMap(riverName(at:))
+        guard let from = names.firstIndex(of: name) else { return false }
+        let to = row - orderable.lowerBound
+        names.remove(at: from)
+        names.insert(name, at: from < to ? to - 1 : to)
+        graph.order(rivers: names)
+        reload()
+        return true
+    }
+
+    /// The rivers as the sidebar lists them: what ⌘1–9 go to.
+    var riverNames: [String] { rows.indices.compactMap(riverName(at:)) }
+
     func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
         if case .heading = rows[row] { return true }
         return false

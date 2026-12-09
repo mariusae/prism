@@ -24,6 +24,18 @@ public extension Graph {
         save(SavedRiver(cards: [], query: nil, placed: [], folded: [], pinned: [], opened: [], hidden: [], icon: nil, color: nil, place: nil), as: name)
     }
 
+    /// Sets the rivers in this order on the shelf: each given its place,
+    /// 1, 2, 3…; only those whose place changes are written.
+    func order(rivers names: [String]) {
+        for (index, name) in names.enumerated() {
+            guard var river = river(name) else { continue }
+            let place = Double(index + 1)
+            if river.place == place { continue }
+            river.place = place
+            save(river, as: name)
+        }
+    }
+
     /// Whether a page is held in a river by hand: what can be let go of.
     func holds(_ name: String, _ path: String) -> Bool {
         river(name)?.cards.contains { self.path(ofCard: $0) == path } ?? false
