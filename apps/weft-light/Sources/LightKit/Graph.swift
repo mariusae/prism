@@ -118,11 +118,13 @@ public final class Graph {
 
     // MARK: Rivers
 
-    /// The days written in, newest first: today's first whether or not it is written yet.
+    /// The days in time's order, as Reflect's stream has them: those written
+    /// before today above it, today whether or not it is written yet, and
+    /// those written ahead of it below.
     public func days() -> [String] {
         let today = Days.today
-        let written = ((try? engine.allPages()) ?? []).lazy.filter { $0.kind == "day" && $0.path != today }.map(\.path).sorted(by: >)
-        return [today] + written.filter { $0 < today }
+        let written = ((try? engine.allPages()) ?? []).lazy.filter { $0.kind == "day" && $0.path != today }.map(\.path).sorted()
+        return written.filter { $0 < today } + [today] + written.filter { $0 > today }
     }
 
     /// The saved rivers, as the sidebar lists them.

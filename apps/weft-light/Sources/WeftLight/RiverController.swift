@@ -3,6 +3,15 @@ import LightKit
 import Prism
 import PrismEditor
 
+/// The river's scroll view, which says when it is scrolled by hand.
+final class RiverScrollView: NSScrollView {
+    var onScrolledByHand: (() -> Void)?
+    override func scrollWheel(with event: NSEvent) {
+        onScrolledByHand?()
+        super.scrollWheel(with: event)
+    }
+}
+
 /// A menu item that runs a closure.
 final class MenuAction: NSMenuItem {
     private let run: () -> Void
@@ -31,7 +40,10 @@ final class RiverController: NSViewController {
     /// How tall each card was, last it was laid out: the room kept for it while it isn't made.
     private var heights: [String: CGFloat] = [:]
     private var cards: [String: CardView] = [:]
-    private let scrollView = NSScrollView()
+    private let scrollView = RiverScrollView()
+    /// Whether the window stays on today while the days above it are laid
+    /// out: until it is scrolled by hand.
+    private var holdsToday = false
     private let document = FlippedView()
     private let empty = NSTextField(labelWithString: "")
 
@@ -69,6 +81,7 @@ final class RiverController: NSViewController {
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.onScrolledByHand = { [weak self] in self?.holdsToday = false }
         view.addSubview(scrollView)
         empty.font = Look.chrome
         empty.textColor = Look.faint
@@ -99,6 +112,7 @@ final class RiverController: NSViewController {
     var scroll: Double { Double(scrollView.contentView.bounds.minY) }
 
     func show(_ place: Place, scroll: Double) {
+        holdsToday = false
         if place != self.place {
             for card in cards.values { letGo(card) }
             cards.removeAll()
@@ -108,9 +122,40 @@ final class RiverController: NSViewController {
         if case .river(let name) = place { folded = graph.folded(inRiver: name) } else { folded = foldedElsewhere[place] ?? [] }
         empty.stringValue = paths.isEmpty ? (place == .today ? "" : "Nothing in this river yet") : ""
         layoutCards()
+        // Today, come to anew: its card at the top, the past above it to scroll back to.
+        if place == .today, scroll == 0 {
+            scrollToToday()
+            return
+        }
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: scroll))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         layoutCards()
+    }
+
+    /// Today's card at the top of the window. Cards above it are laid out
+    /// as they come into view; the window stays on today while they do.
+    func scrollToToday() {
+        guard place == .today else { return }
+        holdsToday = true
+        for _ in 0..<3 {
+            layoutCards()
+            guard let frame = frame(of: Days.today) else { return }
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: max(frame.minY - Self.top, 0)))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+        layoutCards()
+    }
+
+    /// Where a page's card is, made or not.
+    private func frame(of path: String) -> NSRect? {
+        if let card = cards[path] { return card.frame }
+        var y = Self.top
+        for each in paths {
+            let height = heights[each] ?? Self.estimate
+            if each == path { return NSRect(x: 0, y: y, width: 0, height: height) }
+            y += height
+        }
+        return nil
     }
 
     private func paths(of place: Place) -> [String] {
@@ -149,14 +194,15 @@ final class RiverController: NSViewController {
     }
 
     func scrollToTop() {
+        if place == .today { return scrollToToday() }
         scrollView.contentView.scroll(to: .zero)
         scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
-    /// The keyboard in the first card.
+    /// The keyboard in the first card — in the days, today's.
     func focusFirst() {
         layoutCards()
-        guard let first = paths.first, let card = cards[first] else { return }
+        guard let first = place == .today ? Days.today : paths.first, let card = cards[first] else { return }
         card.focus()
     }
 
@@ -178,8 +224,10 @@ final class RiverController: NSViewController {
         let near = visible.insetBy(dx: 0, dy: -visible.height * 1.5)
         let keep = visible.insetBy(dx: 0, dy: -visible.height * 4)
 
-        // What is at the top of the window stays there while cards above it change height.
-        let anchor = paths.lazy.compactMap { path -> (String, CGFloat)? in
+        // What is at the top of the window stays there while cards above it change height:
+        // today, while the days are come to anew; else the first card seen.
+        let today = holdsToday ? frame(of: Days.today).map { (Days.today, visible.minY - $0.minY) } : nil
+        let anchor = today ?? paths.lazy.compactMap { path -> (String, CGFloat)? in
             guard let card = self.cards[path], card.frame.maxY > visible.minY else { return nil }
             return (path, visible.minY - card.frame.minY)
         }.first
@@ -206,11 +254,13 @@ final class RiverController: NSViewController {
             if card.frame != frame { card.frame = frame }
             card.isLast = path == paths.last
         }
-        let height = max(y + 240, scrollView.contentSize.height)
+        // Room under the last card: in the days, enough for today to stand at the top with room to write under it.
+        let room = place == .today ? max(240, scrollView.contentSize.height * 0.7) : 240
+        let height = max(y + room, scrollView.contentSize.height)
         if document.frame.size != NSSize(width: width, height: height) {
             document.frame = NSRect(x: 0, y: 0, width: width, height: height)
         }
-        if let (path, offset) = anchor, visible.minY > 0, let frame = frames[path], abs(frame.minY + offset - visible.minY) > 0.5 {
+        if let (path, offset) = anchor, visible.minY > 0 || today != nil, let frame = frames[path], abs(frame.minY + offset - visible.minY) > 0.5 {
             scrollView.contentView.scroll(to: NSPoint(x: 0, y: frame.minY + offset))
             scrollView.reflectScrolledClipView(scrollView.contentView)
         }

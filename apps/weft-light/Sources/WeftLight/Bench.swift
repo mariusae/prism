@@ -40,7 +40,7 @@ enum Bench {
             report("river “\(entry.name)” pages (\(entry.count))", ms: took, budget: 50)
         }
         // A card's foot.
-        if let path = graph.days().first {
+        if let path = graph.days().last {
             report("linked from, one card", ms: ms(clock.measure { _ = graph.linkedFrom(path) }), budget: 5)
         }
     }
