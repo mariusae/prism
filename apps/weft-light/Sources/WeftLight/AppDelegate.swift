@@ -8,6 +8,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var graph: Graph?
     private var window: MainWindow?
     private var github: GitHubWindow?
+    /// A graph on its way open: the app has something to stay for.
+    private var isOpening = false
 
     private static let graphKey = "GraphPath"
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
@@ -52,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Closed with nothing open, and nothing being chosen: nothing to stay for.
         window.onClose = { [weak self] in
             Task { @MainActor in
-                guard let self, self.graph == nil, NSApp.modalWindow == nil else { return }
+                guard let self, self.graph == nil, !self.isOpening, NSApp.modalWindow == nil else { return }
                 NSApp.terminate(nil)
             }
         }
@@ -80,7 +82,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Opens the graph at a folder in the window, made one if it is none.
     private func open(_ root: URL, thenSync: Bool = false) {
+        isOpening = true
         Task {
+            defer { isOpening = false }
             do {
                 let account = Account.shared
                 let graph = try await Graph.open(root: root, watch: !isScripted, token: account.tokenProvider, relay: Setup.relayHost)
@@ -99,9 +103,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func show(_ graph: Graph) {
-        window?.close()
+        // The window before is closed only once this one is up: closing the last would quit.
+        let before = self.window
         let window = MainWindow(graph: graph, place: scriptedPlace ?? .today)
         self.window = window
+        defer { before?.close() }
         // Signed in or out: the graph opened again, as the account now is.
         window.onAccountChanged = { [weak self] in self?.reopen() }
         window.onGitHub = { [weak self] in self?.openFromGitHub(nil) }
