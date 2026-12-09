@@ -17,6 +17,7 @@ public enum Setup {
 
     static var clientID: String { info("GitHubClientID") }
     static var clientSecret: String { info("GitHubClientSecret") }
+    static var appSlug: String { info("GitHubAppSlug") }
     public static var relayHost: String? {
         let host = info("SyncRelayHost")
         return host.isEmpty ? nil : host
@@ -60,7 +61,7 @@ final class KeychainVault: TokenVault, @unchecked Sendable {
 public final class Account {
     public static let shared = Account()
 
-    private let github: GitHubAccount?
+    let github: GitHubAccount?
     public private(set) var isSignedIn = false
     public private(set) var login: String?
     private var session: ASWebAuthenticationSession?

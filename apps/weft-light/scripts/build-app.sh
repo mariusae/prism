@@ -22,7 +22,7 @@ value_in() {
   [ -f "$1" ] || return 0
   sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" | tail -1 | sed 's/[[:space:]]*$//'
 }
-for pair in GitHubClientID:GITHUB_CLIENT_ID GitHubClientSecret:GITHUB_CLIENT_SECRET SyncRelayHost:SYNC_RELAY_HOST; do
+for pair in GitHubClientID:GITHUB_CLIENT_ID GitHubClientSecret:GITHUB_CLIENT_SECRET GitHubAppSlug:GITHUB_APP_SLUG SyncRelayHost:SYNC_RELAY_HOST; do
   name=${pair#*:}
   value=$(value_in $weft/GitHub.local.xcconfig "$name")
   [ -n "$value" ] || value=$(value_in ../../../reflect-mac/iOS/GitHub.local.xcconfig "$name")

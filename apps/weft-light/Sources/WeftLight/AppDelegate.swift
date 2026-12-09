@@ -7,6 +7,7 @@ import Prism
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var graph: Graph?
     private var window: MainWindow?
+    private var github: GitHubWindow?
 
     private static let graphKey = "GraphPath"
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
@@ -18,20 +19,67 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let defaults = UserDefaults.standard
         if let path = environment["WEFT_LIGHT_GRAPH"] ?? defaults.string(forKey: Self.graphKey) {
             open(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+        } else if Account.shared.isAvailable {
+            openFromGitHub(nil)
         } else {
             chooseGraph(nil)
         }
         if !isScripted { NSApp.activate() }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { graph != nil }
+
+    /// Come back to: what another device wrote, brought in.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard let graph, !isScripted, Account.shared.isSignedIn, graph.engine.remoteUrl() != nil else { return }
+        if case .syncing = graph.engine.status() { return }
+        graph.syncNow()
+    }
+
+    func applicationWillResignActive(_ notification: Notification) { graph?.saveAll() }
+
+    /// Notes on GitHub: sign in, open a repository's graph, or put this folder up.
+    @objc func openFromGitHub(_ sender: Any?) {
+        github?.close()
+        let unconnected = graph.flatMap { $0.engine.remoteUrl() == nil ? $0.root : nil }
+        let window = GitHubWindow(asks: .init(
+            open: { [weak self] folder in self?.open(folder) },
+            useFolder: { [weak self] in self?.chooseGraph(nil) },
+            unconnected: unconnected,
+            connect: { [weak self] repository in try await self?.connect(to: repository) },
+            signedInOrOut: { [weak self] in self?.reopen() }))
+        github = window
+        // Closed with nothing open, and nothing being chosen: nothing to stay for.
+        window.onClose = { [weak self] in
+            Task { @MainActor in
+                guard let self, self.graph == nil, NSApp.modalWindow == nil else { return }
+                NSApp.terminate(nil)
+            }
+        }
+        window.showWindow(nil)
+    }
+
+    /// The graph open now, given the repository as its remote, opened again, and synced up.
+    private func connect(to repository: GitHubRepository) async throws {
+        guard let graph else { return }
+        graph.close()
+        try await GitHubGraphs.connect(graph.root, to: repository.cloneUrl)
+        open(graph.root, thenSync: true)
+    }
+
+    /// The graph opened again, as the account now is.
+    private func reopen() {
+        guard let graph else { return }
+        graph.close()
+        open(graph.root)
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         graph?.saveAll()
     }
 
     /// Opens the graph at a folder in the window, made one if it is none.
-    private func open(_ root: URL) {
+    private func open(_ root: URL, thenSync: Bool = false) {
         Task {
             do {
                 let account = Account.shared
@@ -39,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.graph = graph
                 if !isScripted { UserDefaults.standard.set(root.path, forKey: Self.graphKey) }
                 show(graph)
+                if thenSync { graph.syncNow() }
             } catch {
                 let alert = NSAlert()
                 alert.messageText = "Couldn’t open “\(root.lastPathComponent)”"
@@ -54,11 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = MainWindow(graph: graph, place: scriptedPlace ?? .today)
         self.window = window
         // Signed in or out: the graph opened again, as the account now is.
-        window.onAccountChanged = { [weak self] in
-            guard let self, let graph = self.graph else { return }
-            graph.close()
-            self.open(graph.root)
-        }
+        window.onAccountChanged = { [weak self] in self?.reopen() }
+        window.onGitHub = { [weak self] in self?.openFromGitHub(nil) }
         if isScripted {
             Task { await runScript(window, graph: graph) }
         } else {
@@ -74,9 +120,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.prompt = "Open"
         panel.message = "Choose the folder your notes are in, or a new one."
         guard panel.runModal() == .OK, let url = panel.url else {
-            if graph == nil { NSApp.terminate(nil) }
+            if graph == nil, github?.window?.isVisible != true { NSApp.terminate(nil) }
             return
         }
+        graph?.close()
         open(url)
     }
 

@@ -19,6 +19,7 @@ enum Menus {
         bar.addItem(submenu("File", [
             item("New Note", #selector(MainWindow.newNote(_:)), "n"),
             item("Open Notes Folder…", #selector(AppDelegate.chooseGraph(_:)), "o", [.command, .shift]),
+            item("Notes on GitHub…", #selector(AppDelegate.openFromGitHub(_:))),
             .separator(),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
         ]))

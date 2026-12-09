@@ -63,6 +63,8 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
 
     /// Asked of the app when the account changes: the graph opened again, as it.
     var onAccountChanged: (() -> Void)?
+    /// Asked to show notes on GitHub.
+    var onGitHub: (() -> Void)?
 
     /// Backup's menu, under its line in the sidebar: who is signed in, back up now, sign in or out.
     private func showBackupMenu(at view: NSView) {
@@ -73,10 +75,11 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
         } else if account.isSignedIn {
             menu.addItem(withTitle: "Signed in to GitHub" + (account.login.map { " as \($0)" } ?? ""), action: nil, keyEquivalent: "")
             if graph.engine.remoteUrl() == nil {
-                menu.addItem(withTitle: "This folder has no GitHub repository", action: nil, keyEquivalent: "")
+                menu.addItem(MenuAction(title: "Back Up to GitHub…") { [weak self] in self?.onGitHub?() })
             } else {
                 menu.addItem(MenuAction(title: "Back Up Now") { [weak self] in self?.graph.syncNow() })
             }
+            menu.addItem(MenuAction(title: "Open Notes from GitHub…") { [weak self] in self?.onGitHub?() })
             menu.addItem(.separator())
             menu.addItem(MenuAction(title: "Sign Out") { [weak self] in
                 account.signOut()
