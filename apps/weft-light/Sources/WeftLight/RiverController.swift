@@ -1,0 +1,223 @@
+import AppKit
+import LightKit
+import Prism
+import PrismEditor
+
+/// A river: its cards one under another down a column, flat, a hairline
+/// between them. Only the cards near what is seen are made — each with its
+/// editor — and those far from it let go, their room kept by the height
+/// each was last seen at.
+@MainActor
+final class RiverController: NSViewController {
+    private let graph: Graph
+    private(set) var place: Place = .today
+    /// The pages it shows, in order.
+    private(set) var paths: [String] = []
+    /// How tall each card was, last it was laid out: the room kept for it while it isn't made.
+    private var heights: [String: CGFloat] = [:]
+    private var cards: [String: CardView] = [:]
+    private let scrollView = NSScrollView()
+    private let document = FlippedView()
+    private let empty = NSTextField(labelWithString: "")
+
+    var onOpen: ((String) -> Void)?
+    var onFollow: ((EditorLink) -> Void)?
+    /// Told once a pass has laid out cards: what launch is measured to.
+    var onLaidOut: (() -> Void)?
+
+    /// Room above the first card: the titlebar's.
+    private static let top: CGFloat = 40
+    /// A card not yet measured: about a title and a few lines.
+    private static let estimate: CGFloat = 150
+
+    init(graph: Graph) {
+        self.graph = graph
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let view = NSView()
+        view.wantsLayer = true
+        scrollView.documentView = document
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = Look.paper
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scrollView)
+        empty.font = Look.chrome
+        empty.textColor = Look.faint
+        empty.alignment = .center
+        empty.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(empty)
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            empty.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            empty.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.frameDidChangeNotification, object: scrollView)
+        self.view = view
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        layoutCards()
+    }
+
+    // MARK: What it shows
+
+    /// How far down it is scrolled.
+    var scroll: Double { Double(scrollView.contentView.bounds.minY) }
+
+    func show(_ place: Place, scroll: Double) {
+        if place != self.place {
+            for card in cards.values { letGo(card) }
+            cards.removeAll()
+        }
+        self.place = place
+        paths = paths(of: place)
+        empty.stringValue = paths.isEmpty ? (place == .today ? "" : "Nothing in this river yet") : ""
+        layoutCards()
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: scroll))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        layoutCards()
+    }
+
+    private func paths(of place: Place) -> [String] {
+        switch place {
+        case .today: graph.days()
+        case .river(let name): graph.pages(ofRiver: name)
+        case .note(let path): [path]
+        }
+    }
+
+    /// Shown again from what the graph says now: pages come and go; the cards made stay.
+    func reload() {
+        let now = paths(of: place)
+        if now != paths {
+            for (path, card) in cards where !now.contains(path) {
+                letGo(card)
+                cards.removeValue(forKey: path)
+            }
+            paths = now
+        }
+        cards.values.forEach { $0.refreshFoot() }
+        layoutCards()
+    }
+
+    /// Pages the index changed: the river read again when it is made of what the index finds.
+    func pagesChanged(_ changed: Set<String>) {
+        switch place {
+        case .today, .river: reload()
+        case .note: cards.values.forEach { $0.refreshFoot() }
+        }
+    }
+
+    func scrollToTop() {
+        scrollView.contentView.scroll(to: .zero)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// The keyboard in the first card.
+    func focusFirst() {
+        layoutCards()
+        guard let first = paths.first, let card = cards[first] else { return }
+        card.focus()
+    }
+
+    // MARK: Laying out
+
+    private var laying = false
+
+    @objc private func scrolled() { layoutCards() }
+
+    /// Places every card, making those near what is seen and letting go of those far from it.
+    func layoutCards() {
+        guard !laying, isViewLoaded else { return }
+        laying = true
+        defer { laying = false }
+        let width = scrollView.contentSize.width
+        let column = min(Look.measure, width - 2 * Look.gutter)
+        let x = ((width - column) / 2).rounded()
+        let visible = scrollView.contentView.bounds
+        let near = visible.insetBy(dx: 0, dy: -visible.height * 1.5)
+        let keep = visible.insetBy(dx: 0, dy: -visible.height * 4)
+
+        // What is at the top of the window stays there while cards above it change height.
+        let anchor = paths.lazy.compactMap { path -> (String, CGFloat)? in
+            guard let card = self.cards[path], card.frame.maxY > visible.minY else { return nil }
+            return (path, visible.minY - card.frame.minY)
+        }.first
+
+        var y = Self.top
+        var frames: [String: NSRect] = [:]
+        for path in paths {
+            var height = heights[path] ?? Self.estimate
+            let frame = NSRect(x: x, y: y, width: column, height: height)
+            if frame.intersects(near) || cards[path] != nil && frame.intersects(keep) {
+                let card = cards[path] ?? make(path)
+                height = card.desiredHeight(width: column)
+                heights[path] = height
+            }
+            frames[path] = NSRect(x: x, y: y, width: column, height: height)
+            y += height
+        }
+        for (path, card) in cards {
+            guard let frame = frames[path], frame.intersects(keep) else {
+                letGo(card)
+                cards.removeValue(forKey: path)
+                continue
+            }
+            if card.frame != frame { card.frame = frame }
+            card.isLast = path == paths.last
+        }
+        let height = max(y + 240, scrollView.contentSize.height)
+        if document.frame.size != NSSize(width: width, height: height) {
+            document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        }
+        if let (path, offset) = anchor, visible.minY > 0, let frame = frames[path], abs(frame.minY + offset - visible.minY) > 0.5 {
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: frame.minY + offset))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
+        if !cards.isEmpty { onLaidOut?() }
+    }
+
+    private func make(_ path: String) -> CardView {
+        let card = CardView(graph: graph, path: path)
+        card.onHeightChange = { [weak self] in self?.setNeedsLayout() }
+        card.onOpen = { [weak self] path in self?.onOpen?(path) }
+        card.onFollow = { [weak self] link in self?.onFollow?(link) }
+        document.addSubview(card)
+        cards[path] = card
+        return card
+    }
+
+    private func letGo(_ card: CardView) {
+        card.removeFromSuperview()
+        graph.release(card.path)
+    }
+
+    private var pending = false
+
+    /// Lays the cards out again, once, after what changed has settled.
+    private func setNeedsLayout() {
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.async { [weak self] in
+            self?.pending = false
+            self?.layoutCards()
+        }
+    }
+
+    /// The cards made now, by path: for what is measured.
+    var madeCards: [String: CardView] { cards }
+}
