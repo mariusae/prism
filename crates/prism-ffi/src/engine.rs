@@ -319,6 +319,47 @@ pub struct RiverCard {
     pub place_key: Option<String>,
 }
 
+/// A page that links to another, with every link it writes there: what
+/// a card's foot says, in one question rather than one for each link.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LinkedFrom {
+    pub page: PageInfo,
+    /// Its links, in the order written.
+    pub links: Vec<PageLink>,
+}
+
+/// A saved river, as a list of rivers shows it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RiverEntry {
+    pub name: String,
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    pub place: Option<f64>,
+    /// Whether a query finds (some of) its cards.
+    pub is_query: bool,
+    /// How many cards it shows: those held, and those its query finds
+    /// and that are not hidden.
+    pub count: u32,
+}
+
+/// A card of a river, with the page it shows: `nil` for one whose page
+/// is gone, or not written yet.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ShownCard {
+    pub card: RiverCard,
+    pub page: Option<PageInfo>,
+}
+
+/// A river as it is shown: its cards held, each with its page, and what
+/// its query finds besides them — all in one question.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RiverPages {
+    pub river: SavedRiver,
+    pub held: Vec<ShownCard>,
+    /// What its query finds that is not held and not hidden, in its order.
+    pub found: Vec<PageInfo>,
+}
+
 /// A saved river.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct SavedRiver {
@@ -408,6 +449,11 @@ fn event(event: Event) -> EngineEvent {
             EngineEvent::RelayDisconnected { reason, retry_seconds: retry_in.as_secs_f64() }
         }
     }
+}
+
+/// The pages a river's cards show, by path.
+fn held_paths(db: &Connection, cards: &[river::Card]) -> std::collections::HashSet<String> {
+    cards.iter().filter_map(|card| Catalog::resolve(db, &card.title).ok().flatten()).map(|resolved| resolved.path().to_owned()).collect()
 }
 
 fn card(card: &river::Card) -> RiverCard {
@@ -802,6 +848,33 @@ impl PrismEngine {
         Ok(Links::backlinks(&db, &names)?.into_iter().map(link).collect())
     }
 
+    /// The pages that link to a page, each with its links there: newest
+    /// first. Rivers, which are not pages, are left out.
+    pub fn linked_from(&self, path: String) -> Result<Vec<LinkedFrom>> {
+        let links = self.backlinks(path.clone())?;
+        let db = self.db();
+        let mut order: Vec<String> = Vec::new();
+        let mut by_source: HashMap<String, Vec<PageLink>> = HashMap::new();
+        for link in links {
+            // A page's links to itself are not what links to it.
+            if link.source == path {
+                continue;
+            }
+            if !by_source.contains_key(&link.source) {
+                order.push(link.source.clone());
+            }
+            by_source.entry(link.source.clone()).or_default().push(link);
+        }
+        let mut found = Vec::with_capacity(order.len());
+        for source in order {
+            let Some(row) = Catalog::get(&db, &source)? else { continue };
+            let links = by_source.remove(&source).unwrap_or_default();
+            found.push(LinkedFrom { page: page(row), links });
+        }
+        found.sort_by(|a, b| b.page.modified.cmp(&a.page.modified).then_with(|| a.page.label.cmp(&b.page.label)));
+        Ok(found)
+    }
+
     /// The links to a name, whether or not a page answers to it.
     pub fn links_to_name(&self, name: String) -> Result<Vec<PageLink>> {
         Ok(Links::backlinks(&self.db(), &[name])?.into_iter().map(link).collect())
@@ -932,6 +1005,52 @@ impl PrismEngine {
         }))
     }
 
+    /// Every saved river, as a list of them shows it: by its place, then by name.
+    pub fn river_shelf(&self) -> Result<Vec<RiverEntry>> {
+        let mut entries = Vec::new();
+        for name in self.river_names() {
+            let Some(river) = self.engine.graph().river(&name)? else { continue };
+            let mut count = river.cards.len();
+            if let Some(query) = &river.query {
+                let held = held_paths(&self.db(), &river.cards);
+                let found = prism::index::query::run_text(&self.db(), &query.to_string(), &prism::index::QueryOptions { this: None })?;
+                count += found.pages.iter().filter(|page| !held.contains(&page.path) && !river.hidden.contains(&page.title)).count();
+            }
+            entries.push(RiverEntry { name, icon: river.icon, color: river.color, place: river.place, is_query: river.query.is_some(), count: count as u32 });
+        }
+        entries.sort_by(|a, b| match (a.place, b.place) {
+            (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        });
+        Ok(entries)
+    }
+
+    /// A saved river with its pages: its cards resolved, and its query run.
+    pub fn river_pages(&self, name: String) -> Result<Option<RiverPages>> {
+        let Some(river) = self.river(name)? else { return Ok(None) };
+        let db = self.db();
+        let mut held = Vec::with_capacity(river.cards.len());
+        let mut paths = std::collections::HashSet::new();
+        for card in &river.cards {
+            let page = match Catalog::resolve(&db, &card.title)? {
+                Some(Resolved::Note(path)) => Catalog::get(&db, &path)?.map(page),
+                _ => None,
+            };
+            if let Some(page) = &page {
+                paths.insert(page.path.clone());
+            }
+            held.push(ShownCard { card: card.clone(), page });
+        }
+        let mut found = Vec::new();
+        if let Some(query) = &river.query {
+            let outcome = prism::index::query::run_text(&db, query, &prism::index::QueryOptions { this: None })?;
+            found = outcome.pages.into_iter().map(page).filter(|page| !paths.contains(&page.path) && !river.hidden.contains(&page.title)).collect();
+        }
+        Ok(Some(RiverPages { river, held, found }))
+    }
+
     /// Saves a river under a name. Says whether its file changed.
     pub fn save_river(&self, name: String, river: SavedRiver) -> Result<bool> {
         // Made anew from what the app holds; saved over the file there
@@ -954,5 +1073,70 @@ impl PrismEngine {
 
     pub fn delete_river(&self, name: String) -> Result<bool> {
         Ok(self.engine.delete(&river::path(&name))?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn graph(files: &[(&str, &str)]) -> (tempfile::TempDir, Arc<PrismEngine>) {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let file = dir.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let options = EngineOptions {
+            device: None,
+            author_name: Some("T".into()),
+            author_email: Some("t@example.com".into()),
+            exclude: vec![],
+            idle_seconds: None,
+            index_path: None,
+        };
+        let engine = PrismEngine::create(dir.path().to_string_lossy().into_owned(), None, options, None).unwrap();
+        engine.settle();
+        (dir, engine)
+    }
+
+    #[test]
+    fn linked_from_groups_each_page_with_its_links() {
+        let (_dir, engine) = graph(&[
+            ("notes/atlas.md", "# Atlas\n\n- see [[Bike]]\n"),
+            ("notes/bike.md", "# Bike\n\n- about [[Bike]] itself\n"),
+            ("notes/cart.md", "# Cart\n\n- [[Bike]] one\n- [[Bike]] two\n"),
+            ("rivers/Work.md", "- [[Bike]]\n"),
+        ]);
+        let found = engine.linked_from("notes/bike.md".into()).unwrap();
+        let mut sources: Vec<(&str, usize)> = found.iter().map(|f| (f.page.path.as_str(), f.links.len())).collect();
+        sources.sort();
+        // Itself and the river are left out; Cart's two links are one entry.
+        assert_eq!(sources, vec![("notes/atlas.md", 1), ("notes/cart.md", 2)]);
+        assert_eq!(found.iter().find(|f| f.page.path == "notes/atlas.md").unwrap().page.label, "Atlas");
+    }
+
+    #[test]
+    fn rivers_come_whole_in_one_question() {
+        let (_dir, engine) = graph(&[
+            ("notes/atlas.md", "# Atlas\n"),
+            ("notes/bike.md", "---\ntags: [trip]\n---\n# Bike\n"),
+            ("notes/cart.md", "---\ntags: [trip]\n---\n# Cart\n"),
+            ("rivers/Trips.md", "- [[Bike]]\n- [[Gone]]\n\n```query\ntag: trip\n```\n"),
+            ("rivers/Work.md", "---\nplace: 1\n---\n- [[Atlas]]\n"),
+        ]);
+        let shelf = engine.river_shelf().unwrap();
+        let names: Vec<&str> = shelf.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, vec!["Work", "Trips"]);
+        let trips = &shelf[1];
+        assert!(trips.is_query);
+        // Two held, and Cart found besides Bike, which is held.
+        assert_eq!(trips.count, 3);
+
+        let pages = engine.river_pages("Trips".into()).unwrap().unwrap();
+        let held: Vec<Option<&str>> = pages.held.iter().map(|c| c.page.as_ref().map(|p| p.path.as_str())).collect();
+        assert_eq!(held, vec![Some("notes/bike.md"), None]);
+        let found: Vec<&str> = pages.found.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(found, vec!["notes/cart.md"]);
     }
 }
