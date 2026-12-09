@@ -66,6 +66,9 @@ final class CardView: FlippedView, NSTextFieldDelegate {
                 onChange: { owner?.changed() },
                 onFocus: { owner?.focused($0) },
                 onFollow: { owner?.onFollow?($0) })
+            // At the top of its room, never centred in it: room the words don't
+            // fill yet — a picture still loading, a height not yet measured — is left below them.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }
 

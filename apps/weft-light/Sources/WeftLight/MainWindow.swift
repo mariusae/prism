@@ -215,7 +215,21 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
         switch item.action {
         case #selector(goBack(_:)): history.canGoBack
         case #selector(goForward(_:)): history.canGoForward
+        case #selector(goToRiver(_:)):
+            item.tag >= 1 && item.tag <= sidebar.riverNames.count
         default: true
+        }
+    }
+
+    /// The Go menu's rivers named as the sidebar lists them, the one shown
+    /// ticked; those past the last river not shown.
+    func nameRiverItems(in menu: NSMenu) {
+        let names = sidebar.riverNames
+        for item in menu.items where item.action == #selector(goToRiver(_:)) {
+            let has = item.tag >= 1 && item.tag <= names.count
+            item.title = has ? names[item.tag - 1] : "River \(item.tag)"
+            item.isHidden = !has
+            if has, case .river(let shown) = history.current.place { item.state = shown == names[item.tag - 1] ? .on : .off } else { item.state = .off }
         }
     }
 

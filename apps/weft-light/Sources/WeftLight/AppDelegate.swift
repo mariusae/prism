@@ -4,7 +4,7 @@ import Prism
 
 /// The app: one window on one graph, chosen once and remembered.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) var graph: Graph?
     private var window: MainWindow?
     private var github: GitHubWindow?
@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = Menus.make()
+        NSApp.mainMenu?.item(withTitle: "Go")?.submenu?.delegate = self
         let defaults = UserDefaults.standard
         if let path = environment["WEFT_LIGHT_GRAPH"] ?? defaults.string(forKey: Self.graphKey) {
             open(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -27,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             chooseGraph(nil)
         }
         if !isScripted { NSApp.activate() }
+    }
+
+    /// The Go menu, about to open: its rivers named.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        if let window { window.nameRiverItems(in: menu) } else { menu.items.filter { $0.action == #selector(MainWindow.goToRiver(_:)) }.forEach { $0.isHidden = true } }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { graph != nil }
