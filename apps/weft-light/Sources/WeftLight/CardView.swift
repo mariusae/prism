@@ -159,10 +159,18 @@ final class CardView: FlippedView, NSTextFieldDelegate {
             }
             titleField.attributedStringValue = title
         } else {
-            titleField.stringValue = draft.editor.title() ?? ""
+            let title = draft.editor.title() ?? ""
+            // A note with no title shows none: its words begin the card. Folded, it is named by them.
+            isUntitled = title.isEmpty && !titleField.isFirstResponderEditing
+            titleField.stringValue = isUntitled && isFolded ? (graph.page(path)?.label ?? "") : title
+            titleField.isHidden = isUntitled && !isFolded
+            titleField.textColor = isUntitled ? Look.secondary : Look.text
         }
         needsLayout = true
     }
+
+    /// A note with no title: shown without one.
+    private var isUntitled = false
 
     func controlTextDidEndEditing(_ notification: Notification) {
         let title = titleField.stringValue.trimmingCharacters(in: .whitespaces)
@@ -237,6 +245,7 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         host.isHidden = isFolded
         // Folded, its title is what opens it again: not written in.
         titleField.isEditable = !isFolded && date == nil
+        showTitle()
         footButton.isHidden = isFolded || linked.isEmpty
         footList.isHidden = isFolded || !footOpen
         foldButton.isHidden = !isHovered && !isFolded
@@ -311,6 +320,7 @@ final class CardView: FlippedView, NSTextFieldDelegate {
     // MARK: Layout
 
     private func titleHeight(width: CGFloat) -> CGFloat {
+        if isUntitled, !isFolded { return 0 }
         guard !titleField.stringValue.isEmpty || date == nil else { return 0 }
         return ceil(titleField.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 24)
     }
@@ -321,7 +331,8 @@ final class CardView: FlippedView, NSTextFieldDelegate {
 
     func desiredHeight(width: CGFloat) -> CGFloat {
         if isFolded { return (Look.cardPad * 0.6).rounded() * 2 + titleHeight(width: width - Look.theme.step) }
-        return Look.cardPad + titleHeight(width: width - Look.theme.step) + 8 + editorHeight + footHeight + footListHeight + Look.cardPad
+        let title = titleHeight(width: width - Look.theme.step)
+        return Look.cardPad + (title > 0 ? title + 8 : 0) + editorHeight + footHeight + footListHeight + Look.cardPad
     }
 
     override func layout() {
@@ -332,10 +343,11 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         let title = titleHeight(width: width - step)
         // The title stands where the words begin: past the step their marks are drawn in.
         titleField.frame = NSRect(x: step - 2, y: y, width: width - step - 24, height: title)
-        let lineMiddle = y + min(title, ceil(Look.titleFont.ascender - Look.titleFont.descender)) / 2
+        let line = title > 0 ? min(title, ceil(Look.titleFont.ascender - Look.titleFont.descender)) : (Look.textSize * 1.5).rounded()
+        let lineMiddle = y + line / 2
         foldButton.frame = NSRect(x: (step - 20) / 2 - 2, y: lineMiddle - 10, width: 20, height: 20)
         closeButton.frame = NSRect(x: width - 20, y: lineMiddle - 10, width: 20, height: 20)
-        y += title + 8
+        y += title > 0 ? title + 8 : 0
         if isFolded { return }
         host.frame = NSRect(x: 0, y: y, width: width, height: editorHeight)
         y += editorHeight
@@ -355,4 +367,9 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         Look.rule.setFill()
         NSRect(x: Look.theme.step, y: bounds.maxY - 1, width: bounds.width - Look.theme.step, height: 1).fill()
     }
+}
+
+private extension NSTextField {
+    /// Whether it is being written in now.
+    var isFirstResponderEditing: Bool { currentEditor() != nil }
 }
