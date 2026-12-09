@@ -50,6 +50,19 @@ public extension Graph {
         save(river, as: name)
     }
 
+    /// Puts a page among a river's held cards before another (`nil`: after
+    /// the last held). One its query found is held from then on, where it was put.
+    func move(_ path: String, inRiver name: String, before target: String?) {
+        guard path != target, var river = river(name) else { return }
+        let title = cardName(of: path)
+        let card = river.cards.first { self.path(ofCard: $0) == path } ?? RiverCard(title: title, focus: nil, foldedRows: [], placeRank: nil, placeKey: nil)
+        river.cards.removeAll { self.path(ofCard: $0) == path }
+        river.hidden.removeAll { $0 == title }
+        let index = target.flatMap { target in river.cards.firstIndex { self.path(ofCard: $0) == target } } ?? river.cards.count
+        river.cards.insert(card, at: index)
+        save(river, as: name)
+    }
+
     /// Lets go of a page in a river: one held is taken out; one its query found is hidden.
     func remove(_ path: String, fromRiver name: String) {
         guard var river = river(name) else { return }

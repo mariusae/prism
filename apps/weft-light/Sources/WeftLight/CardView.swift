@@ -31,7 +31,9 @@ final class CardView: FlippedView, NSTextFieldDelegate {
     /// Shows its title only.
     var isFolded = false { didSet { if isFolded != oldValue { foldChanged() } } }
     /// Whether it can be let go of here: it is in a saved river.
-    var canClose = false { didSet { closeButton.isHidden = !canClose || !isHovered } }
+    var canClose = false { didSet { closeButton.isHidden = !canClose || !isHovered; grip.isHidden = closeButton.isHidden } }
+    /// What a card is dragged by, to put it elsewhere in its river.
+    private lazy var grip = Grip(card: self)
     private let foldButton = NSButton()
     private let closeButton = NSButton()
     private var isHovered = false
@@ -120,6 +122,8 @@ final class CardView: FlippedView, NSTextFieldDelegate {
             button.isHidden = true
             addSubview(button)
         }
+        grip.isHidden = true
+        addSubview(grip)
         foldButton.toolTip = "Fold"
         closeButton.toolTip = "Take out of this river"
 
@@ -232,6 +236,7 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         isHovered = hovered
         foldButton.isHidden = !hovered && !isFolded
         closeButton.isHidden = !hovered || !canClose
+        grip.isHidden = closeButton.isHidden
     }
 
     @objc private func toggleFold() {
@@ -350,6 +355,7 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         let lineMiddle = y + line / 2
         foldButton.frame = NSRect(x: (step - 20) / 2 - 2, y: lineMiddle - 10, width: 20, height: 20)
         closeButton.frame = NSRect(x: width - 20, y: lineMiddle - 10, width: 20, height: 20)
+        grip.frame = NSRect(x: width - 46, y: lineMiddle - 10, width: 20, height: 20)
         y += title > 0 ? title + 8 : 0
         if isFolded { return }
         host.frame = NSRect(x: 0, y: y, width: width, height: editorHeight)
@@ -369,6 +375,59 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         guard !isLast else { return }
         Look.rule.setFill()
         NSRect(x: Look.theme.step, y: bounds.maxY - 1, width: bounds.width - Look.theme.step, height: 1).fill()
+    }
+}
+
+/// The type a card is dragged as: its page's path.
+extension NSPasteboard.PasteboardType {
+    static let card = NSPasteboard.PasteboardType("com.mariusae.weft-light.card")
+}
+
+/// A card's grip: dragged, it carries the card to elsewhere in its river.
+final class Grip: NSView, NSDraggingSource {
+    private weak var card: CardView?
+
+    init(card: CardView) {
+        self.card = card
+        super.init(frame: .zero)
+        let image = NSImageView(image: NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "Move")!)
+        image.symbolConfiguration = .init(pointSize: 11, weight: .semibold)
+        image.contentTintColor = Look.faint
+        image.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
+        image.autoresizingMask = [.width, .height]
+        addSubview(image)
+        toolTip = "Drag to move"
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) && !isHidden ? self : nil }
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let card else { return }
+        let item = NSPasteboardItem()
+        item.setString(card.path, forType: .card)
+        let dragged = NSDraggingItem(pasteboardWriter: item)
+        // The card's top, as it looks, under the pointer.
+        let shown = NSRect(x: 0, y: 0, width: card.bounds.width, height: min(card.bounds.height, 120))
+        let picture = card.bitmapImageRepForCachingDisplay(in: shown).map { rep -> NSImage in
+            card.cacheDisplay(in: shown, to: rep)
+            let image = NSImage(size: shown.size)
+            image.addRepresentation(rep)
+            return image
+        }
+        // Held by the grip where it is on the card: near its right end, at its top.
+        let at = convert(event.locationInWindow, from: nil)
+        let fromRight = card.bounds.width - frame.midX
+        dragged.setDraggingFrame(NSRect(x: at.x - (shown.width - fromRight), y: at.y - shown.height + 20, width: shown.width, height: shown.height), contents: picture)
+        beginDraggingSession(with: [dragged], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .withinApplication ? .move : []
     }
 }
 

@@ -12,6 +12,17 @@ final class RiverScrollView: NSScrollView {
     }
 }
 
+/// The river's cards stand on it; a card dragged over it is told to the river.
+final class RiverDocument: FlippedView {
+    enum Phase { case entered, updated, exited, dropped }
+    var dragged: ((NSDraggingInfo?, Phase) -> NSDragOperation)?
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dragged?(sender, .entered) ?? [] }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { dragged?(sender, .updated) ?? [] }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { _ = dragged?(sender, .exited) }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { dragged?(sender, .dropped) == .move }
+}
+
 /// A menu item that runs a closure.
 final class MenuAction: NSMenuItem {
     private let run: () -> Void
@@ -44,7 +55,11 @@ final class RiverController: NSViewController {
     /// Whether the window stays on today while the days above it are laid
     /// out: until it is scrolled by hand.
     private var holdsToday = false
-    private let document = FlippedView()
+    private let document = RiverDocument()
+    /// Where a card dragged would be put: a line between cards.
+    private let dropLine = NSView()
+    /// The cards held by hand in the river shown, while one is dragged.
+    private var heldWhileDragging: Set<String> = []
     private let empty = NSTextField(labelWithString: "")
 
     var onOpen: ((String) -> Void)?
@@ -74,6 +89,12 @@ final class RiverController: NSViewController {
         let view = NSView()
         view.wantsLayer = true
         scrollView.documentView = document
+        document.registerForDraggedTypes([.card])
+        document.dragged = { [weak self] info, phase in self?.dragged(info, phase) ?? [] }
+        dropLine.wantsLayer = true
+        dropLine.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+        dropLine.layer?.cornerRadius = 1
+        dropLine.isHidden = true
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
@@ -301,6 +322,56 @@ final class RiverController: NSViewController {
         reload()
         if let card = cards[path] { scrollView.contentView.scrollToVisible(card.frame) }
         return true
+    }
+
+    // MARK: Cards put in order, by dragging
+
+    /// Where a card dropped at a point would go: before which card (`nil`:
+    /// after the last held), and the line that shows it.
+    private func drop(at point: NSPoint, river name: String) -> (before: String?, y: CGFloat) {
+        var before: String?
+        for path in paths {
+            guard let frame = frame(of: path), point.y < frame.midY else { continue }
+            before = path
+            break
+        }
+        // Among what the query finds is no order to put a card in: after the last held.
+        if let target = before, !heldWhileDragging.contains(target) { before = nil }
+        let y: CGFloat
+        if let before, let frame = frame(of: before) {
+            y = frame.minY
+        } else if let last = paths.last(where: { heldWhileDragging.contains($0) }), let frame = frame(of: last) {
+            y = frame.maxY
+        } else {
+            y = Self.top
+        }
+        return (before, y)
+    }
+
+    private func dragged(_ info: NSDraggingInfo?, _ phase: RiverDocument.Phase) -> NSDragOperation {
+        guard case .river(let name) = place, let info, let path = info.draggingPasteboard.string(forType: .card), paths.contains(path) else {
+            dropLine.isHidden = true
+            return []
+        }
+        if phase == .entered { heldWhileDragging = Set(paths.filter { graph.holds(name, $0) }) }
+        let point = document.convert(info.draggingLocation, from: nil)
+        let (before, y) = drop(at: point, river: name)
+        switch phase {
+        case .entered, .updated:
+            let column = cards.values.first?.frame ?? document.bounds
+            if dropLine.superview == nil { document.addSubview(dropLine) }
+            dropLine.frame = NSRect(x: column.minX, y: y - 1, width: column.width, height: 2)
+            dropLine.isHidden = false
+            return .move
+        case .exited:
+            dropLine.isHidden = true
+            return []
+        case .dropped:
+            dropLine.isHidden = true
+            graph.move(path, inRiver: name, before: before)
+            reload()
+            return .move
+        }
     }
 
     // MARK: A card's menu

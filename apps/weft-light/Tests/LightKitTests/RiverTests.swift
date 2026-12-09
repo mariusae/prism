@@ -80,3 +80,26 @@ private func graph(_ files: [String: String]) async throws -> (Graph, URL) {
     await graph.settle()
     #expect(graph.shelf().map(\.name) == ["Gamma", "Alpha", "Beta"])
 }
+
+@MainActor
+@Test func cardsArePutInOrderInARiver() async throws {
+    let (graph, root) = try await graph([
+        "notes/a.md": "# A\n", "notes/b.md": "# B\n", "notes/c.md": "# C\n",
+        "notes/d.md": "---\ntags: [x]\n---\n# D\n",
+        "rivers/R.md": "- [[A]]\n- [[B]]\n- [[C]]\n\n```query\ntag: x\n```\n",
+    ])
+    defer { try? FileManager.default.removeItem(at: root) }
+    #expect(graph.pages(ofRiver: "R") == ["notes/a.md", "notes/b.md", "notes/c.md", "notes/d.md"])
+    graph.move("notes/c.md", inRiver: "R", before: "notes/a.md")
+    await graph.settle()
+    #expect(graph.pages(ofRiver: "R") == ["notes/c.md", "notes/a.md", "notes/b.md", "notes/d.md"])
+    graph.move("notes/c.md", inRiver: "R", before: nil)
+    await graph.settle()
+    #expect(graph.pages(ofRiver: "R") == ["notes/a.md", "notes/b.md", "notes/c.md", "notes/d.md"])
+    // Found by the query, put among the held: held there from then on.
+    graph.move("notes/d.md", inRiver: "R", before: "notes/b.md")
+    await graph.settle()
+    #expect(graph.pages(ofRiver: "R") == ["notes/a.md", "notes/d.md", "notes/b.md", "notes/c.md"])
+    #expect(graph.holds("R", "notes/d.md"))
+    #expect(graph.read("rivers/R.md")?.contains("tag: x") == true)
+}
