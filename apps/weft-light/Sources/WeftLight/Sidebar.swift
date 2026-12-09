@@ -89,6 +89,8 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
         syncLabel.font = Look.small
         syncLabel.textColor = Look.faint
         syncLabel.translatesAutoresizingMaskIntoConstraints = false
+        syncLabel.addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(syncClicked)))
+        syncLabel.toolTip = "Backup"
         view.addSubview(syncLabel)
 
         NSLayoutConstraint.activate([
@@ -147,12 +149,17 @@ final class Sidebar: NSViewController, NSTableViewDataSource, NSTableViewDelegat
 
     func showSync(_ status: SyncStatus) {
         syncLabel.stringValue = switch status {
-        case .idle: graph.engine.remoteUrl() == nil ? "On this Mac" : "Backed up"
+        case .idle where graph.engine.remoteUrl() == nil: "On this Mac"
+        case .idle: Account.shared.isSignedIn ? "Backed up" : "Sign in to back up"
         case .syncing: "Backing up…"
         case .synced: "Backed up"
         case .failed(let message, _, let needsSignIn): needsSignIn ? "Sign in to back up" : "Not backed up: \(message)"
         }
     }
+
+    /// Asked about backup: where its menu is to be shown.
+    var onSyncClicked: ((NSView) -> Void)?
+    @objc private func syncClicked() { onSyncClicked?(syncLabel) }
 
     @objc private func back() { onBack?() }
     @objc private func forward() { onForward?() }

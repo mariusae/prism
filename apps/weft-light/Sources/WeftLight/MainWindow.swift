@@ -52,12 +52,53 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
         river.onFollow = { [weak self] link in self?.follow(link) }
         graph.onPagesChanged = { [weak self] paths in self?.pagesChanged(paths) }
         graph.onSync = { [weak self] status in self?.sidebar.showSync(status) }
+        sidebar.onSyncClicked = { [weak self] view in self?.showBackupMenu(at: view) }
+        sidebar.showSync(graph.engine.status())
 
         show(history.current)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Asked of the app when the account changes: the graph opened again, as it.
+    var onAccountChanged: (() -> Void)?
+
+    /// Backup's menu, under its line in the sidebar: who is signed in, back up now, sign in or out.
+    private func showBackupMenu(at view: NSView) {
+        let menu = NSMenu()
+        let account = Account.shared
+        if !account.isAvailable {
+            menu.addItem(withTitle: "This build can’t sign in to GitHub", action: nil, keyEquivalent: "")
+        } else if account.isSignedIn {
+            menu.addItem(withTitle: "Signed in to GitHub" + (account.login.map { " as \($0)" } ?? ""), action: nil, keyEquivalent: "")
+            if graph.engine.remoteUrl() == nil {
+                menu.addItem(withTitle: "This folder has no GitHub repository", action: nil, keyEquivalent: "")
+            } else {
+                menu.addItem(MenuAction(title: "Back Up Now") { [weak self] in self?.graph.syncNow() })
+            }
+            menu.addItem(.separator())
+            menu.addItem(MenuAction(title: "Sign Out") { [weak self] in
+                account.signOut()
+                self?.onAccountChanged?()
+            })
+        } else {
+            menu.addItem(MenuAction(title: "Sign In to GitHub…") { [weak self] in
+                account.signIn { failure in
+                    if let failure {
+                        let alert = NSAlert()
+                        alert.messageText = "Not signed in"
+                        alert.informativeText = failure
+                        alert.runModal()
+                    } else {
+                        self?.onAccountChanged?()
+                    }
+                }
+            })
+        }
+        menu.items.forEach { if $0.action == nil, $0.submenu == nil, !$0.isSeparatorItem { $0.isEnabled = false } }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4), in: view)
+    }
 
     // MARK: Going places
 
@@ -159,8 +200,7 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
             showPalette(typed: "", mode: .newRiver(with: nil))
         case .toggleSidebar: split.toggleSidebar(nil)
         case .syncNow:
-            let engine = graph.engine
-            Task.detached { _ = try? engine.syncNow(full: false) }
+            graph.syncNow()
         case .reveal:
             if case .note(let path) = history.current.place {
                 NSWorkspace.shared.activateFileViewerSelecting([graph.root.appendingPathComponent(path)])

@@ -24,16 +24,50 @@ public final class Graph {
     }
 
     /// Opens the graph at a folder — made a graph if it is none yet — off the main thread.
-    public static func open(root: URL, watch: Bool = true) async throws -> Graph {
+    /// With a `token` it backs up as that GitHub account; with a `relay`
+    /// too, it hears there of each push from another device, and syncs then.
+    public static func open(root: URL, watch: Bool = true, token: TokenProvider? = nil, relay: String? = nil) async throws -> Graph {
         let engine = try await Task.detached(priority: .userInitiated) { () throws -> PrismEngine in
             let isRepository = FileManager.default.fileExists(atPath: root.appendingPathComponent(".git").path)
             return isRepository
-                ? try PrismEngine.open(root: root.path, options: Graph.options, token: nil)
-                : try PrismEngine.create(root: root.path, remoteUrl: nil, options: Graph.options, token: nil)
+                ? try PrismEngine.open(root: root.path, options: Graph.options, token: token)
+                : try PrismEngine.create(root: root.path, remoteUrl: nil, options: Graph.options, token: token)
         }.value
         let graph = Graph(engine: engine, root: root)
         graph.start(watch: watch)
+        if watch, token != nil, engine.remoteUrl() != nil {
+            if let relay { try? engine.listen(relay: relay) }
+            graph.poll(listening: relay != nil)
+        }
         return graph
+    }
+
+    private var polling: Task<Void, Never>?
+
+    /// Syncs now and then: seldom while the relay says when to.
+    private func poll(listening: Bool) {
+        polling = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(listening ? 300 : 60))
+                guard let self, !Task.isCancelled else { return }
+                if case .syncing = self.engine.status() { continue }
+                self.syncNow()
+            }
+        }
+    }
+
+    /// Saves what is being written, and backs it up.
+    public func syncNow() {
+        saveAll()
+        let engine = engine
+        Task.detached(priority: .utility) { engine.sync() }
+    }
+
+    /// Lets go of the graph: before it is opened again, as another account.
+    public func close() {
+        polling?.cancel()
+        saveAll()
+        engine.stopListening()
     }
 
     private init(engine: PrismEngine, root: URL) {

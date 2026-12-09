@@ -14,6 +14,21 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(swift build -c release --show-bin-path)/WeftLight" "$app/Contents/MacOS/WeftLight"
 cp Resources/Info.plist "$app/Contents/Info.plist"
+
+# The GitHub App to sign in through, and the relay: Weft's, from the files
+# its build reads — the local one never committed. Read here, never printed.
+weft=../weft/iOS
+value_in() {
+  [ -f "$1" ] || return 0
+  sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" | tail -1 | sed 's/[[:space:]]*$//'
+}
+for pair in GitHubClientID:GITHUB_CLIENT_ID GitHubClientSecret:GITHUB_CLIENT_SECRET SyncRelayHost:SYNC_RELAY_HOST; do
+  name=${pair#*:}
+  value=$(value_in $weft/GitHub.local.xcconfig "$name")
+  [ -n "$value" ] || value=$(value_in ../../../reflect-mac/iOS/GitHub.local.xcconfig "$name")
+  [ -n "$value" ] || value=$(value_in $weft/GitHub.xcconfig "$name")
+  /usr/libexec/PlistBuddy -c "Add :${pair%%:*} string $value" "$app/Contents/Info.plist" >/dev/null
+done
 touch "$app"
 
 # Signed with an Apple Development identity when there is one; else ad hoc.

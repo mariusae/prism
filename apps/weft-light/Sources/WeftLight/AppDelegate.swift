@@ -34,7 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func open(_ root: URL) {
         Task {
             do {
-                let graph = try await Graph.open(root: root, watch: !isScripted)
+                let account = Account.shared
+                let graph = try await Graph.open(root: root, watch: !isScripted, token: account.tokenProvider, relay: Setup.relayHost)
                 self.graph = graph
                 if !isScripted { UserDefaults.standard.set(root.path, forKey: Self.graphKey) }
                 show(graph)
@@ -52,6 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window?.close()
         let window = MainWindow(graph: graph, place: scriptedPlace ?? .today)
         self.window = window
+        // Signed in or out: the graph opened again, as the account now is.
+        window.onAccountChanged = { [weak self] in
+            guard let self, let graph = self.graph else { return }
+            graph.close()
+            self.open(graph.root)
+        }
         if isScripted {
             Task { await runScript(window, graph: graph) }
         } else {
