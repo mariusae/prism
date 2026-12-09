@@ -8,6 +8,8 @@ public enum Place: Hashable, Codable, Sendable {
     case river(String)
     /// One note, alone.
     case note(String)
+    /// A note, and every note that links to it: a topic's river, made of any note.
+    case linksTo(String)
 }
 
 /// Where the window has been, and where it went back from: one stack for

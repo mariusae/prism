@@ -47,6 +47,8 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
         sidebar.onForward = { [weak self] in self?.goForward(nil) }
         sidebar.onSearch = { [weak self] in self?.showPalette(nil) }
         river.onOpen = { [weak self] path in self?.go(to: .note(path)) }
+        river.onGo = { [weak self] place in self?.go(to: place) }
+        river.onNewRiver = { [weak self] path in self?.showPalette(typed: "", mode: .newRiver(with: path)) }
         river.onFollow = { [weak self] link in self?.follow(link) }
         graph.onPagesChanged = { [weak self] paths in self?.pagesChanged(paths) }
         graph.onSync = { [weak self] status in self?.sidebar.showSync(status) }
@@ -120,17 +122,17 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
     }
 
     @objc func newNote(_ sender: Any?) {
-        showPalette(typed: "", creating: true)
+        showPalette(typed: "", mode: .newNote)
     }
 
     @objc func showPalette(_ sender: Any?) {
         showPalette(typed: "")
     }
 
-    func showPalette(typed: String, creating: Bool = false) {
+    func showPalette(typed: String, mode: Palette.Mode = .find) {
         guard let window else { return }
         palette?.close()
-        let palette = Palette(graph: graph, over: window, creating: creating)
+        let palette = Palette(graph: graph, over: window, mode: mode)
         palette.onChoose = { [weak self] choice in self?.chose(choice) }
         self.palette = palette
         palette.show(typed: typed)
@@ -146,6 +148,15 @@ final class MainWindow: NSWindowController, NSWindowDelegate {
                 go(to: .note(path))
                 river.focusFirst()
             }
+        case .add(let path):
+            if !river.add(path) { go(to: .note(path)) }
+        case .makeRiver(let name, let page):
+            graph.makeRiver(name)
+            if let page { graph.add(page, toRiver: name) }
+            sidebar.reload()
+            go(to: .river(name))
+        case .newRiver:
+            showPalette(typed: "", mode: .newRiver(with: nil))
         case .toggleSidebar: split.toggleSidebar(nil)
         case .syncNow:
             let engine = graph.engine

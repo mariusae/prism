@@ -3,6 +3,21 @@ import LightKit
 import Prism
 import PrismEditor
 
+/// A menu item that runs a closure.
+final class MenuAction: NSMenuItem {
+    private let run: () -> Void
+    init(title: String, action: @escaping () -> Void) {
+        run = action
+        super.init(title: title, action: #selector(runAction), keyEquivalent: "")
+        target = self
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    @objc private func runAction() { run() }
+}
+
 /// A river: its cards one under another down a column, flat, a hairline
 /// between them. Only the cards near what is seen are made — each with its
 /// editor — and those far from it let go, their room kept by the height
@@ -21,6 +36,11 @@ final class RiverController: NSViewController {
     private let empty = NSTextField(labelWithString: "")
 
     var onOpen: ((String) -> Void)?
+    /// Asked to show a place: a card's menu's Open as River.
+    var onGo: ((Place) -> Void)?
+    /// The cards folded here: in a saved river, as the river keeps them; elsewhere, while the app is open.
+    private var folded: Set<String> = []
+    private var foldedElsewhere: [Place: Set<String>] = [:]
     var onFollow: ((EditorLink) -> Void)?
     /// Told once a pass has laid out cards: what launch is measured to.
     var onLaidOut: (() -> Void)?
@@ -85,6 +105,7 @@ final class RiverController: NSViewController {
         }
         self.place = place
         paths = paths(of: place)
+        if case .river(let name) = place { folded = graph.folded(inRiver: name) } else { folded = foldedElsewhere[place] ?? [] }
         empty.stringValue = paths.isEmpty ? (place == .today ? "" : "Nothing in this river yet") : ""
         layoutCards()
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: scroll))
@@ -97,6 +118,7 @@ final class RiverController: NSViewController {
         case .today: graph.days()
         case .river(let name): graph.pages(ofRiver: name)
         case .note(let path): [path]
+        case .linksTo(let path): [path] + graph.linkedFrom(path).map(\.page.path)
         }
     }
 
@@ -117,8 +139,12 @@ final class RiverController: NSViewController {
     /// Pages the index changed: the river read again when it is made of what the index finds.
     func pagesChanged(_ changed: Set<String>) {
         switch place {
-        case .today, .river: reload()
-        case .note: cards.values.forEach { $0.refreshFoot() }
+        case .today: reload()
+        case .river(let name):
+            folded = graph.folded(inRiver: name)
+            for (path, card) in cards { card.isFolded = folded.contains(path) }
+            reload()
+        case .note, .linksTo: cards.values.forEach { $0.refreshFoot() }
         }
     }
 
@@ -196,10 +222,87 @@ final class RiverController: NSViewController {
         card.onHeightChange = { [weak self] in self?.setNeedsLayout() }
         card.onOpen = { [weak self] path in self?.onOpen?(path) }
         card.onFollow = { [weak self] link in self?.onFollow?(link) }
+        card.isFolded = folded.contains(path)
+        if case .river = place { card.canClose = true }
+        card.onFold = { [weak self] isFolded in self?.fold(path, isFolded) }
+        card.onClose = { [weak self] in self?.close(path) }
+        card.menuProvider = { [weak self] in self?.menu(for: path) }
         document.addSubview(card)
         cards[path] = card
         return card
     }
+
+    private func fold(_ path: String, _ isFolded: Bool) {
+        if isFolded { folded.insert(path) } else { folded.remove(path) }
+        if case .river(let name) = place { graph.setFolded(isFolded, path, inRiver: name) } else { foldedElsewhere[place] = folded }
+    }
+
+    /// Takes a card out of the saved river shown: one held let go, one found hidden.
+    func close(_ path: String) {
+        guard case .river(let name) = place else { return }
+        graph.remove(path, fromRiver: name)
+        reload()
+    }
+
+    /// Holds a page in the saved river shown, at its end; nothing elsewhere.
+    func add(_ path: String) -> Bool {
+        guard case .river(let name) = place else { return false }
+        graph.add(path, toRiver: name)
+        reload()
+        if let card = cards[path] { scrollView.contentView.scrollToVisible(card.frame) }
+        return true
+    }
+
+    // MARK: A card's menu
+
+    private func menu(for path: String) -> NSMenu {
+        let menu = NSMenu()
+        func item(_ title: String, _ action: @escaping () -> Void) -> NSMenuItem {
+            let item = MenuAction(title: title, action: action)
+            menu.addItem(item)
+            return item
+        }
+        if place != .note(path) { _ = item("Open") { [weak self] in self?.onOpen?(path) } }
+        _ = item("Open as River") { [weak self] in self?.onGo?(.linksTo(path)) }
+        let rivers = NSMenuItem(title: "Add to River", action: nil, keyEquivalent: "")
+        let list = NSMenu()
+        for entry in graph.shelf() where !entry.isQuery || entry.name == "Inbox" || entry.name == "Pinned" {
+            let name = entry.name
+            let add = MenuAction(title: name) { [weak self] in self?.graph.add(path, toRiver: name) }
+            add.state = graph.holds(name, path) ? .on : .off
+            list.addItem(add)
+        }
+        if !list.items.isEmpty { list.addItem(.separator()) }
+        list.addItem(MenuAction(title: "New River…") { [weak self] in self?.onNewRiver?(path) })
+        rivers.submenu = list
+        menu.addItem(rivers)
+        if case .river(let name) = place { _ = item("Take Out of “\(name)”") { [weak self] in self?.close(path) } }
+        menu.addItem(.separator())
+        let isFolded = folded.contains(path)
+        _ = item(isFolded ? "Open Card" : "Fold Card") { [weak self] in
+            self?.cards[path]?.isFolded = !isFolded
+            self?.fold(path, !isFolded)
+        }
+        let archived = graph.isMarked(path, "archived")
+        _ = item(archived ? "Unarchive" : "Archive") { [weak self] in self?.graph.mark(path, "archived", !archived) }
+        let isPrivate = graph.isMarked(path, "private")
+        _ = item(isPrivate ? "Not Private" : "Private") { [weak self] in self?.graph.mark(path, "private", !isPrivate) }
+        menu.addItem(.separator())
+        _ = item("Copy Link") { [weak self] in
+            guard let self else { return }
+            let name = graph.page(path)?.title ?? graph.label(of: path)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString("[[\(name)]]", forType: .string)
+        }
+        _ = item("Show in Finder") { [weak self] in
+            guard let self else { return }
+            NSWorkspace.shared.activateFileViewerSelecting([graph.root.appendingPathComponent(path)])
+        }
+        return menu
+    }
+
+    /// Asked to make a river, with a page in it.
+    var onNewRiver: ((String?) -> Void)?
 
     private func letGo(_ card: CardView) {
         card.removeFromSuperview()

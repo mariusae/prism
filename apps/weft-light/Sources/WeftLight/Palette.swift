@@ -12,6 +12,19 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
         case river(String)
         case create(String)
         case today, toggleSidebar, syncNow, reveal
+        /// A page held in the river shown (⌘↩).
+        case add(String)
+        /// A new saved river of a name, with a page in it, perhaps.
+        case makeRiver(String, with: String?)
+        case newRiver
+    }
+
+    /// What the box is for: finding, or naming something new.
+    enum Mode {
+        case find
+        case newNote
+        /// A new river's name, and the page to put in it.
+        case newRiver(with: String?)
     }
 
     private struct Item {
@@ -27,7 +40,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
 
     private let graph: Graph
     private weak var parent: NSWindow?
-    private let creating: Bool
+    private let mode: Mode
     private let panel: NSPanel
     private let field = NSTextField()
     private let table = NSTableView()
@@ -36,10 +49,10 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
 
     private static let size = NSSize(width: 720, height: 420)
 
-    init(graph: Graph, over parent: NSWindow, creating: Bool) {
+    init(graph: Graph, over parent: NSWindow, mode: Mode) {
         self.graph = graph
         self.parent = parent
-        self.creating = creating
+        self.mode = mode
         panel = KeyPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless], backing: .buffered, defer: true)
         super.init()
         panel.isOpaque = false
@@ -59,7 +72,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 18)
-        field.placeholderString = creating ? "New note’s title" : "Search notes and rivers, or > for commands"
+        field.placeholderString = switch mode {
+        case .find: "Search notes and rivers, or > for commands"
+        case .newNote: "New note’s title"
+        case .newRiver: "New river’s name"
+        }
         field.delegate = self
         let rule = NSBox()
         rule.boxType = .separator
@@ -143,7 +160,11 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
 
     private func update() {
         let typed = field.stringValue
-        items = creating ? createItems(typed) : find(typed)
+        items = switch mode {
+        case .find: find(typed)
+        case .newNote: createItems(typed)
+        case .newRiver(let page): riverItems(typed, with: page)
+        }
         table.reloadData()
         if !items.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
         showPreview()
@@ -152,6 +173,13 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
     private func createItems(_ typed: String) -> [Item] {
         let title = typed.trimmingCharacters(in: .whitespaces)
         return [Item(title: title.isEmpty ? "Untitled" : title, detail: "New note", symbol: "square.and.pencil", choice: .create(title.isEmpty ? "Untitled" : title))]
+    }
+
+    private func riverItems(_ typed: String, with page: String?) -> [Item] {
+        let name = typed.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return [] }
+        let taken = graph.shelf().contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        return [Item(title: name, detail: taken ? "A river has this name" : "New river", symbol: "square.stack", choice: taken ? .river(name) : .makeRiver(name, with: page))]
     }
 
     private func find(_ typed: String) -> [Item] {
@@ -179,6 +207,7 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
         let all: [Item] = [
             Item(title: "Go to Today", detail: "⌘D", symbol: "sun.max", choice: .today),
             Item(title: "Toggle Sidebar", detail: "⌘\\", symbol: "sidebar.left", choice: .toggleSidebar),
+            Item(title: "New River…", detail: "", symbol: "square.stack", choice: .newRiver),
             Item(title: "Back Up Now", detail: "", symbol: "arrow.triangle.2.circlepath", choice: .syncNow),
             Item(title: "Show in Finder", detail: "", symbol: "folder", choice: .reveal),
         ]
@@ -236,7 +265,9 @@ final class Palette: NSObject, NSTextFieldDelegate, NSTableViewDataSource, NSTab
     @objc private func chooseSelected() {
         let row = table.selectedRow
         guard row >= 0, row < items.count else { return }
-        let choice = items[row].choice
+        var choice = items[row].choice
+        // ⌘↩: a page held in the river shown, rather than opened.
+        if NSApp.currentEvent?.modifierFlags.contains(.command) == true, case .page(let path) = choice { choice = .add(path) }
         close()
         onChoose?(choice)
     }

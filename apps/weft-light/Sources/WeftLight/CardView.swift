@@ -22,6 +22,19 @@ final class CardView: FlippedView, NSTextFieldDelegate {
     private let date: Date?
 
     var onHeightChange: (() -> Void)?
+    /// Folded, or opened again.
+    var onFold: ((Bool) -> Void)?
+    /// Let go of, from the river it is in.
+    var onClose: (() -> Void)?
+    /// What its menu offers: made when it is asked for.
+    var menuProvider: (() -> NSMenu?)?
+    /// Shows its title only.
+    var isFolded = false { didSet { if isFolded != oldValue { foldChanged() } } }
+    /// Whether it can be let go of here: it is in a saved river.
+    var canClose = false { didSet { closeButton.isHidden = !canClose || !isHovered } }
+    private let foldButton = NSButton()
+    private let closeButton = NSButton()
+    private var isHovered = false
     var onOpen: ((String) -> Void)?
     var onFollow: ((EditorLink) -> Void)?
     var isLast = false { didSet { if isLast != oldValue { needsDisplay = true } } }
@@ -94,6 +107,18 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         footList.spacing = 6
         footList.isHidden = true
         addSubview(footList)
+
+        for (button, symbol, action) in [(foldButton, "chevron.down", #selector(toggleFold)), (closeButton, "xmark", #selector(close))] {
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+            button.isBordered = false
+            button.contentTintColor = Look.faint
+            button.target = self
+            button.action = action
+            button.isHidden = true
+            addSubview(button)
+        }
+        foldButton.toolTip = "Fold"
+        closeButton.toolTip = "Take out of this river"
 
         showTitle()
         draft.onReload = { [weak self] in self?.reload() }
@@ -181,6 +206,55 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         DispatchQueue.main.async { [weak self] in self?.model.isWriting = false }
     }
 
+    // MARK: Folded, closed, its menu
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { setHovered(true) }
+    override func mouseExited(with event: NSEvent) { setHovered(false) }
+
+    private func setHovered(_ hovered: Bool) {
+        isHovered = hovered
+        foldButton.isHidden = !hovered && !isFolded
+        closeButton.isHidden = !hovered || !canClose
+    }
+
+    @objc private func toggleFold() {
+        isFolded.toggle()
+        onFold?(isFolded)
+    }
+
+    @objc private func close() { onClose?() }
+
+    private func foldChanged() {
+        foldButton.image = NSImage(systemSymbolName: isFolded ? "chevron.right" : "chevron.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        foldButton.toolTip = isFolded ? "Open" : "Fold"
+        host.isHidden = isFolded
+        // Folded, its title is what opens it again: not written in.
+        titleField.isEditable = !isFolded && date == nil
+        footButton.isHidden = isFolded || linked.isEmpty
+        footList.isHidden = isFolded || !footOpen
+        foldButton.isHidden = !isHovered && !isFolded
+        needsLayout = true
+        onHeightChange?()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() }
+
+    /// A click on a folded card's title opens it.
+    override func mouseDown(with event: NSEvent) {
+        if isFolded, event.clickCount == 1 {
+            toggleFold()
+            return
+        }
+        super.mouseDown(with: event)
+    }
+
     // MARK: What links here
 
     /// Asks again what links here: one question, whatever it finds.
@@ -191,7 +265,7 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         let names = linked.prefix(2).map { Self.name(of: $0.page) }
         let more = linked.count - names.count
         footButton.title = linked.isEmpty ? "" : "Linked from " + names.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
-        footButton.isHidden = linked.isEmpty
+        footButton.isHidden = linked.isEmpty || isFolded
         if footOpen { fillFootList() }
         needsLayout = true
         onHeightChange?()
@@ -241,23 +315,28 @@ final class CardView: FlippedView, NSTextFieldDelegate {
         return ceil(titleField.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height ?? 24)
     }
 
-    private var editorHeight: CGFloat { max(model.height, (Look.textSize * 1.5).rounded()) }
+    private var editorHeight: CGFloat { isFolded ? 0 : max(model.height, (Look.textSize * 1.5).rounded()) }
     private var footHeight: CGFloat { footButton.isHidden ? 0 : 18 + 10 }
-    private var footListHeight: CGFloat { footOpen ? footList.fittingSize.height + 8 : 0 }
+    private var footListHeight: CGFloat { footOpen && !isFolded ? footList.fittingSize.height + 8 : 0 }
 
     func desiredHeight(width: CGFloat) -> CGFloat {
-        Look.cardPad + titleHeight(width: width) + 8 + editorHeight + footHeight + footListHeight + Look.cardPad
+        if isFolded { return (Look.cardPad * 0.6).rounded() * 2 + titleHeight(width: width - Look.theme.step) }
+        return Look.cardPad + titleHeight(width: width - Look.theme.step) + 8 + editorHeight + footHeight + footListHeight + Look.cardPad
     }
 
     override func layout() {
         super.layout()
         let width = bounds.width
         let step = Look.theme.step
-        var y = Look.cardPad
+        var y = isFolded ? (Look.cardPad * 0.6).rounded() : Look.cardPad
         let title = titleHeight(width: width - step)
         // The title stands where the words begin: past the step their marks are drawn in.
-        titleField.frame = NSRect(x: step - 2, y: y, width: width - step, height: title)
+        titleField.frame = NSRect(x: step - 2, y: y, width: width - step - 24, height: title)
+        let lineMiddle = y + min(title, ceil(Look.titleFont.ascender - Look.titleFont.descender)) / 2
+        foldButton.frame = NSRect(x: (step - 20) / 2 - 2, y: lineMiddle - 10, width: 20, height: 20)
+        closeButton.frame = NSRect(x: width - 20, y: lineMiddle - 10, width: 20, height: 20)
         y += title + 8
+        if isFolded { return }
         host.frame = NSRect(x: 0, y: y, width: width, height: editorHeight)
         y += editorHeight
         if !footButton.isHidden {
