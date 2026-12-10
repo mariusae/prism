@@ -287,11 +287,14 @@ final class PhoneFeaturesTests: XCTestCase {
         defer { store.close() }
         try store.engine.write(path: "notes/a.md", content: "- a\n")
         try store.engine.write(path: "notes/b.md", content: "- b\n")
+        try store.engine.write(path: "notes/c.md", content: "- c\n")
         let here = store.river
         here.open(Card(path: "notes/a.md", title: "a"))
         here.open(Card(path: "notes/b.md", title: "b"))
         store.newRiver()
         let there = store.river
+        // With a card in it: a river not saved, left empty, is gone.
+        there.open(Card(path: "notes/c.md", title: "c"))
         store.currentRiver = 0
         _ = try store.engine.saveRiver(name: "Kept", river: SavedRiver(cards: [], query: nil, placed: [], folded: [], pinned: [], opened: [], hidden: [], icon: nil, color: nil, place: nil))
         store.engine.settle()
@@ -302,11 +305,11 @@ final class PhoneFeaturesTests: XCTestCase {
         let a = try XCTUnwrap(here.cards.first { $0.path == "notes/a.md" })
         store.move([a.id], from: here, to: .open(there.id))
         XCTAssertEqual(here.cards.map(\.path), ["notes/b.md"])
-        XCTAssertEqual(there.cards.map(\.path), ["notes/a.md"])
+        XCTAssertEqual(there.cards.map(\.path), ["notes/a.md", "notes/c.md"])
         XCTAssertTrue(store.river === here)
         XCTAssertTrue(store.takeUndo())
         XCTAssertEqual(Set(here.cards.map(\.path)), ["notes/a.md", "notes/b.md"])
-        XCTAssertTrue(there.cards.isEmpty)
+        XCTAssertEqual(there.cards.map(\.path), ["notes/c.md"])
         // From a saved river: undone, its file has the card again too.
         store.rename(here, to: "Here")
         store.save(here)

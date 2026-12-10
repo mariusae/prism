@@ -41,8 +41,10 @@ final class NavigationTests: XCTestCase {
         XCTAssertFalse(store.canGoForward)
 
         // Another river is a step too; and back is back in the first, at the card it was at.
+        // (With a card in it: a river not saved, left empty, is gone — see SidebarTests.)
         store.newRiver()
         let second = store.river
+        second.open(Card(path: "notes/gamma.md", title: "Gamma"))
         XCTAssertFalse(second === first)
         store.goBack()
         XCTAssertTrue(store.river === first)
