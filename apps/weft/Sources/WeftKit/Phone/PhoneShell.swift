@@ -60,6 +60,8 @@ struct PhoneShell: View {
     /// opened, an iPad. A note's pages are then read beside the river,
     /// not over it.
     @State private var isWide = false
+    /// Whether the river is being dragged in from the left edge: false again however the drag stops.
+    @GestureState private var edgeDragging = false
     /// Whether the page read beside the river fills the window for now.
     @State private var readerFull = false
     /// The page read beside the river, kept as it fills the window and goes back.
@@ -129,11 +131,15 @@ struct PhoneShell: View {
                 if !state.showsRivers {
                     Color.clear.frame(width: 18).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                            .updating($edgeDragging) { _, now, _ in now = true }
                             .onChanged { drag in state.swipe = max(drag.translation.width, 0) }
                             .onEnded { drag in PhoneShell.slide(state, drag: drag, width: width) })
                         .ignoresSafeArea(edges: .vertical)
                 }
             }
+            .onChange(of: edgeDragging) { _, now in if !now { PhoneShell.dragStopped(state) } }
+            // The window's width changed — the Duo opened or folded — with the river aside: back in place.
+            .onChange(of: width) { PhoneShell.dragStopped(state) }
             // A carry the app was never told the end of — let go of off the app — is given up after a while.
             .task(id: state.carry.held?.id) {
                 while state.carry.held != nil, !Task.isCancelled {
@@ -228,6 +234,14 @@ struct PhoneShell: View {
                 state.held.begin(store: store)
             }
         }
+    }
+
+    /// A drag given up without an end — taken by the system's own edge
+    /// gesture, or the window changing size under it, as an iPhone Duo
+    /// opened — leaves the river where it was: put back.
+    static func dragStopped(_ state: PhoneState) {
+        guard state.swipe != 0 else { return }
+        withAnimation(.interpolatingSpring(stiffness: 260, damping: 30)) { state.swipe = 0 }
     }
 
     /// The river let go of, dragged aside: past a third of the way, or thrown, it goes, and the rivers are shown; else it comes back.
@@ -571,11 +585,14 @@ struct PhoneBar: View {
     @State private var showsCalendar = false
     /// The name was just held: its being let go is no tap.
     @State private var wasJumping = false
+    /// Whether the bar is being dragged: false again however the drag stops.
+    @GestureState private var turningNow = false
 
     private var river: River { store.river }
 
     var body: some View {
-        if vertical { column } else { bar }
+        Group { if vertical { column } else { bar } }
+            .onChange(of: turningNow) { _, now in if !now { PhoneShell.dragStopped(state) } }
     }
 
     /// Down the right edge, under the clock, as Claude's app stands its
@@ -876,6 +893,7 @@ struct PhoneBar: View {
     /// up, the same.
     private var turning: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($turningNow) { _, now, _ in now = true }
             .onChanged { drag in
                 // The name is held, and its notes swept over: the river stays where it is.
                 guard !wasJumping else { return }
