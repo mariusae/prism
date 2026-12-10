@@ -619,7 +619,7 @@ public final class GraphStore {
         let shared = sharedLabels(among: named)
         // Topics first: what a thought is most often linked to.
         for page in named.filter({ topics.contains($0.path) }) + named.filter({ !topics.contains($0.path) }) where seen.insert(page.path).inserted {
-            offers.append(offer(page, detail: shared.contains(page.label) ? Prism.linkName(path: page.path) : topics.contains(page.path) ? "Topic" : nil))
+            offers.append(offer(page, detail: shared.contains(page.label) ? Prism.linkName(path: page.path) : nil))
         }
         for hit in (try? engine.search(typed: typed, limit: 8)) ?? [] where seen.insert(hit.path).inserted && offers.count < 7 {
             guard let page = (try? engine.page(path: hit.path)) ?? nil else { continue }
@@ -655,8 +655,8 @@ public final class GraphStore {
     /// What a river is called on its tab: its name — or, having none,
     /// what its first card is shown as called.
     public func title(of river: River) -> String {
-        if river.name == nil, let page = river.mentions, isTopic(page) { return label(path: page, title: river.cards.first { $0.path == page }?.title ?? Prism.linkName(path: page) ?? page) }
-        if river.name == nil, let page = river.mentions { return "Linking to \(label(path: page, title: Prism.linkName(path: page) ?? page))" }
+        // A note's river is called by the note.
+        if river.name == nil, let page = river.mentions { return label(path: page, title: river.cards.first { $0.path == page }?.title ?? Prism.linkName(path: page) ?? page) }
         return river.name ?? river.cards.first.map { label(path: $0.path, title: $0.title) } ?? "New River"
     }
 

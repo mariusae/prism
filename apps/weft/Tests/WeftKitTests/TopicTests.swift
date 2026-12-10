@@ -55,10 +55,10 @@ final class TopicTests: XCTestCase {
         let made = try XCTUnwrap(store.newNote(saying: "one more"))
         XCTAssert(file(folder, made.path).contains("- idle-thoughts"), file(folder, made.path))
 
-        // Made a note again: it opens as any note does.
+        // Unmarked, its river is still its river: any note has one (Open as River).
         store.toggleTopic(path: topic, title: "Idle Thoughts")
         XCTAssertFalse(store.isTopic(topic))
-        XCTAssertNil(store.topic(of: river))
+        XCTAssertEqual(store.topic(of: river), topic)
         XCTAssertFalse(file(folder, topic).contains("topic:"))
     }
 

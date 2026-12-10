@@ -1,6 +1,11 @@
 import Foundation
 import Prism
 
+/// A note's river: the note, and under it every note that links to it —
+/// "Open as River" on any card. Notes still marked `topic: true` (from
+/// before there was Open as River) open as their rivers where followed;
+/// nothing marks a note so any more.
+///
 /// Topic notes: a note whose work is to gather what links to it —
 /// "Idle Thoughts", "Machine Learning" — marked `topic: true` in its
 /// frontmatter. A topic is gone to as a river is: its river, the topic
@@ -39,7 +44,7 @@ extension GraphStore {
     /// to the topic — by `links to:` in its query — that holds the topic.
     public func topic(of river: River) -> String? {
         let page = river.mentions ?? river.query.flatMap { linkedTo(by: $0) }
-        guard let page, isTopic(page), river.mentions == page || river.cards.contains(where: { $0.path == page }) else { return nil }
+        guard let page, river.mentions == page || river.cards.contains(where: { $0.path == page }) else { return nil }
         return page
     }
 
