@@ -86,7 +86,6 @@ public struct ContentView: View {
     @State private var findsInRiver = false
     @State private var showsGoToRow = false
     @State private var columns: NavigationSplitViewVisibility = .detailOnly
-    @State private var searchFocus = 0
     /// How wide the river's side of the window is: what the bar is fitted to.
     @State private var detailWidth: CGFloat = 900
 
@@ -106,7 +105,7 @@ public struct ContentView: View {
         let _ = EditorProbe.listen(store: store)
         #endif
         NavigationSplitView(columnVisibility: $columns) {
-            Sidebar(store: store, searchFocus: $searchFocus)
+            Sidebar(store: store, onSearch: { show("") })
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 400)
         } detail: {
             RiverView(store: store, river: store.river, onQuickOpen: { show("") }, onOverview: { showsOverview = true })

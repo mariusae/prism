@@ -167,9 +167,8 @@ enum Snapshot {
             }
             done.wait()
         }
-        // WEFT_SIDEBAR=inbox: the sidebar shown, on that lens.
-        if let lens = environment["WEFT_SIDEBAR"] {
-            UserDefaults.standard.set(lens, forKey: "WeftSidebarLens")
+        // WEFT_SIDEBAR=1: the sidebar shown.
+        if environment["WEFT_SIDEBAR"] != nil {
             DispatchQueue.main.async { actions.sidebar += 1 }
         }
         // WEFT_OVERVIEW: the river shown whole, its cards as tiles.

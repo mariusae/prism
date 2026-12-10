@@ -503,8 +503,8 @@ public final class GraphStore {
                 titles += outcome.pages.map(\.title).filter { !titles.contains($0) }
                 count = max(count, Int(outcome.total))
             }
-            return SavedRiverInfo(name: name, icon: river?.icon, color: river?.color, cards: count, titles: Array(titles.prefix(6)), isQuery: river?.query != nil)
-        }
+            return SavedRiverInfo(name: name, icon: river?.icon, color: river?.color, cards: count, titles: Array(titles.prefix(6)), isQuery: river?.query != nil, place: river?.place)
+        }.sorted(by: Self.shelfOrder)
         // Set only when it differs: the sidebar and the tabs redraw on it.
         if read != savedRivers { savedRivers = read }
     }
@@ -1141,11 +1141,36 @@ public final class GraphStore {
     }
 
     private func refreshSaved(name: String, river: River) {
-        let info = SavedRiverInfo(name: name, icon: river.icon, color: river.color, cards: river.cards.count, titles: river.cards.prefix(6).map(\.title))
+        let was = savedRivers.first { $0.name == name }
+        let info = SavedRiverInfo(name: name, icon: river.icon, color: river.color, cards: river.cards.count, titles: river.cards.prefix(6).map(\.title), isQuery: river.query != nil, place: was?.place)
         if let index = savedRivers.firstIndex(where: { $0.name == name }) { savedRivers[index] = info } else {
             savedRivers.append(info)
-            savedRivers.sort { $0.name.lowercased() < $1.name.lowercased() }
+            savedRivers.sort(by: Self.shelfOrder)
         }
+    }
+
+    /// The rivers as the sidebar lists them: by the place each was dragged to, then by name.
+    static func shelfOrder(_ a: SavedRiverInfo, _ b: SavedRiverInfo) -> Bool {
+        switch (a.place, b.place) {
+        case let (x?, y?) where x != y: return x < y
+        case (.some, nil): return true
+        case (nil, .some): return false
+        default: return a.name.lowercased() < b.name.lowercased()
+        }
+    }
+
+    /// Puts the saved rivers in this order: each given its place, 1, 2, 3…,
+    /// in its file — so the order goes to every device. Only those whose
+    /// place changes are written.
+    public func orderSavedRivers(_ names: [String]) {
+        for (index, name) in names.enumerated() {
+            guard var saved = (try? engine.river(name: name)) ?? nil else { continue }
+            let place = Double(index + 1)
+            if saved.place == place { continue }
+            saved.place = place
+            _ = try? engine.saveRiver(name: name, river: saved)
+        }
+        refreshSavedRivers()
     }
 
     /// Names a river — which saves it — or, with no name, makes it this
@@ -1624,6 +1649,8 @@ public struct SavedRiverInfo: Hashable, Identifiable {
     /// Its first few cards' titles: what a preview of it shows.
     public var titles: [String] = []
     public var isQuery = false
+    /// Where it stands among the rivers, as dragged there: none for one never put in order.
+    public var place: Double?
     public var id: String { name }
     public var emblem: Emblem { Emblem(title: name, icon: icon, color: color) }
 }
