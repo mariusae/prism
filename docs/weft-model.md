@@ -72,8 +72,13 @@ A river file would hold links, an optional query, and its icon, colour, folds, a
 
 ## Order
 
-1. Code that's already unused: the stamp form, Show As, topic marking, and Reflect's mark converter.
-2. Card pin and Go to Row: code only, no data to move.
-3. Topics as query rivers, and the "On this day" line.
-4. The Reader app and reading queue folded into Inbox.
-5. Migrations, run on a copy first, then yours with your yes: `river:` into river files, task notes into rows, `snoozed_until:`, and the import tidy.
+Steps 1–4 are done (c5dcdf8, 38e91cd, ec9a602, 508173f, 9ec3ba0):
+
+1. Unused code: Show As, Stamp with Today, and Reflect's mark converter.
+2. Card pin and Go to Row (now ⌘K's "In This River").
+3. Topic notes; one way to open a note's river; "On this day" on today's card.
+4. The reading queue is the Inbox river; Weft Reader is gone.
+
+Still to do, and it changes the notes, so it runs on a copy first, then the real graph with a yes:
+
+5. Migrations: `river:` into river files, open task notes into rows, `snoozed_until:` into `returns:`, `topic: true` taken out, and the import tidy.
