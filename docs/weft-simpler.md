@@ -140,4 +140,5 @@ Each step ships on its own, Weft working throughout:
 1. **Snooze** becomes Move to River on a date.
 2. **Tasks** are only in ⌘K, not in the sidebar.
 3. **Overviews**: the cards overview stays; the tick strip goes.
-4. **Weft Light** (`apps/weft-light`) is deleted once its ideas are in Weft.
+4. **Weft Light** (`apps/weft-light`) is deleted once its ideas are in Weft — done; its design is kept in
+   `docs/weft-light.md`, and the code in git history.
