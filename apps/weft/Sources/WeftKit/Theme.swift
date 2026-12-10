@@ -61,6 +61,9 @@ public extension Ink {
         var theme = EditorTheme(text: text, secondary: secondary, faint: faint, accent: accent, codeBackground: hover, highlight: marked, size: TextSettings.size, face: TextSettings.face)
         // What a row lifted out of its outline is drawn on: the card's own colour.
         theme.background = card
+        // One mark to a row — a dot, a box, a ring — and a chevron to fold by when pointed at.
+        theme.marks = .bullets
+        theme.indent = 1.9
         return theme
     }
 }

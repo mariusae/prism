@@ -204,6 +204,31 @@ public struct EditorTheme {
     /// The system's own, unless the app sets another.
     public var background: EditorColor = EditorTheme.systemBackground
 
+    // How an app sets its notes otherwise than Weft does: each left alone, Weft's own.
+
+    /// How an outline's rows are marked.
+    public var marks: EditorMarks = .handles
+    /// Links in the text's own ink, underlined faintly, and not in the accent.
+    public var inkedLinks = false
+    /// Code among words on `codeBackground`, a little round it.
+    public var tintedCode = false
+    /// A box ticked in the text's ink, and not the quiet one.
+    public var inkedTicks = false
+    /// How tall each line is, in ems, for every kind of row: nil for the editor's own, by kind.
+    public var lineHeight: CGFloat?
+    /// The room after each row, in ems: nil for the editor's own.
+    public var rowSpacing: CGFloat?
+    /// How far each level of an outline is set in, in ems: nil for the editor's own, 1.6.
+    public var indent: CGFloat?
+    /// How much larger a note's first-level heading is than its text, the
+    /// levels under it stepping down to the text's size: nil for the editor's own scales.
+    public var headingScale: CGFloat?
+    /// Code's size, against the text's.
+    public var codeScale: CGFloat = 0.92
+    /// The fonts an app sets its notes in itself, by part, size, weight and
+    /// slant: nil for `face`'s.
+    public var fonts: ((EditorFace.Role, CGFloat, EditorFont.Weight, Bool) -> EditorFont)?
+
     static var systemBackground: EditorColor {
         #if os(macOS)
         return .textBackgroundColor
@@ -234,26 +259,56 @@ public struct EditorTheme {
 
     /// What is written: the set's text face.
     public func font(_ size: CGFloat, weight: EditorFont.Weight = .regular, italic: Bool = false) -> EditorFont {
-        face.font(.text, size: size, weight: weight, italic: italic)
+        fonts?(.text, size, weight, italic) ?? face.font(.text, size: size, weight: weight, italic: italic)
     }
 
     /// A heading's face.
     public func display(_ size: CGFloat, weight: EditorFont.Weight = .semibold, italic: Bool = false) -> EditorFont {
-        face.font(.display, size: size, weight: weight, italic: italic)
+        fonts?(.display, size, weight, italic) ?? face.font(.display, size: size, weight: weight, italic: italic)
     }
 
     /// What is said about a note — tags, dates, a property's name — in the set's sans.
     public func label(_ size: CGFloat, weight: EditorFont.Weight = .regular) -> EditorFont {
-        face.font(.label, size: size, weight: weight)
+        fonts?(.label, size, weight, false) ?? face.font(.label, size: size, weight: weight)
     }
 
     public func mono(_ size: CGFloat) -> EditorFont {
-        face.font(.mono, size: size)
+        fonts?(.mono, size, .regular, false) ?? face.font(.mono, size: size)
     }
 
     public var body: EditorFont { font(size) }
     /// How far each level of an outline is set in.
-    public var step: CGFloat { (size * 1.6).rounded() }
+    public var step: CGFloat { (size * (indent ?? 1.6)).rounded() }
+
+    /// A heading's size and weight, by its level.
+    func heading(_ level: UInt8) -> (size: CGFloat, weight: EditorFont.Weight) {
+        let level = min(max(Int(level), 1), 6)
+        guard let scale = headingScale else { return (size * BodyStyler.headingScales[level - 1], .semibold) }
+        // The first level at the scale set; the rest stepping down to the text's size.
+        let (factor, weight): (CGFloat, EditorFont.Weight) = switch level {
+        case 1: (scale, .bold)
+        case 2: (1 + (scale - 1) / 2, .bold)
+        case 3: (1 + (scale - 1) / 5, .semibold)
+        default: (1, .semibold)
+        }
+        return ((size * factor).rounded(), weight)
+    }
+}
+
+/// How an outline's rows are marked.
+public enum EditorMarks: Sendable {
+    /// Bike's: every row its handle, a triangle in the step before it; a
+    /// typed row its own mark too, in the step after.
+    case handles
+    /// A list's: a bulleted row's dot, a task's box, a number, in the step
+    /// before its words — a ring round a dot with tasks under it — and
+    /// nothing before a row that is none of these.
+    case dots
+    /// One mark to a row, and no more: a dot, a task's box, a number, or —
+    /// tasks under it — a ring, in the step before its words. A row folded
+    /// has a soft halo behind its mark; pointed at, a row with rows under
+    /// it shows a small chevron before its mark, to fold or unfold it.
+    case bullets
 }
 
 /// What stands for a note at the head of its first line, in place of

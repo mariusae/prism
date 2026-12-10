@@ -832,6 +832,15 @@ impl NoteEditor {
         self.session().focus_on_words(&words)
     }
 
+    /// Shows only a row — at a path of the whole body, as a backlink's
+    /// `row` says — and what is under it, the row itself written in with
+    /// the rest: a place in the note, on a card of what links to a page.
+    /// Says whether there is such a row; if not, the whole note is shown.
+    pub fn focus_on_row(&self, row: Vec<u32>) -> bool {
+        let path: Vec<usize> = row.into_iter().map(|index| index as usize).collect();
+        self.session().focus_on_row(&path)
+    }
+
     /// The name of the row focused on, when one is.
     pub fn focus(&self) -> Option<String> {
         self.session().focus()

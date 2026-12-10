@@ -597,6 +597,7 @@ public final class NoteTextView: NSTextView {
     public override func mouseMoved(with event: NSEvent) {
         // Only over its words is the pointer the text view's to make an I-beam.
         if point(event) { super.mouseMoved(with: event) }
+        pointAt(event)
         guard under == .text || under == .link, let manager = layoutManager as? BodyLayoutManager, let container = textContainer else {
             hovered = nil
             hideCardSoon()
@@ -621,8 +622,29 @@ public final class NoteTextView: NSTextView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
+    /// As bullets: the row pointed at shows its chevron, and the row it is
+    /// under — or it, with rows under it shown — its guide line.
+    private func pointAt(_ event: NSEvent?) {
+        guard let manager = layoutManager as? BodyLayoutManager, manager.theme.marks == .bullets, let container = textContainer else { return }
+        var hover: UInt32?, guide: Int?
+        if let event, under != .elsewhere, under != .block, let index = manager.row(at: containerPoint(event), in: container), manager.lines.indices.contains(index) {
+            let row = manager.lines[index]
+            hover = row.start
+            if row.hasChildren, !row.isFolded {
+                guide = Int(row.start)
+            } else if let parent = manager.lines[..<index].lastIndex(where: { $0.depth < row.depth }) {
+                guide = Int(manager.lines[parent].start)
+            }
+        }
+        guard hover != manager.hoverRow || guide != manager.guideRow else { return }
+        manager.hoverRow = hover
+        manager.guideRow = guide
+        needsDisplay = true
+    }
+
     public override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        pointAt(nil)
         // Off the words: the pointer is no longer theirs to shape.
         if under == .text || under == .link || under == .handle { NSCursor.arrow.set() }
         under = .elsewhere

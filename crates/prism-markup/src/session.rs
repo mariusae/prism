@@ -110,6 +110,13 @@ pub struct Session {
 struct Outer {
     whole: Document,
     root: Path,
+    /// Whether the row at `root` is shown too, with what is under it — a
+    /// place in a note, as a card of what links to a page shows it — and
+    /// not only what is under it.
+    with_root: bool,
+    /// The blank lines written before that row, kept here while it is
+    /// shown first — where they would be a gap over nothing.
+    root_gap: Vec<String>,
 }
 
 impl Session {
@@ -474,7 +481,7 @@ impl Session {
     /// A paragraph under another row made a `- ` row — the same row,
     /// written as a list's.
     fn as_item(&mut self, path: &[usize]) {
-        let under = path.len() > 1 || self.outer.is_some();
+        let under = path.len() > 1 || self.outer.as_ref().is_some_and(|outer| !outer.with_root || outer.root.len() > 1);
         if let Some(block) = self.body.get_mut(path).filter(|block| under && block.kind == BlockKind::Paragraph) {
             block.kind = BlockKind::Item(Item { marker: Marker::Bullet('-'), task: None });
             block.layout.spacing = 1;
@@ -486,7 +493,7 @@ impl Session {
     /// A body row at the top level, written `- `, made a paragraph — the
     /// same row, written the other way. Nothing else is changed.
     fn as_paragraph(&mut self, path: &[usize]) {
-        let top = path.len() == 1 && self.outer.is_none();
+        let top = path.len() == 1 && self.outer.as_ref().is_none_or(|outer| outer.with_root && outer.root.len() == 1);
         if let Some(block) = self.body.get_mut(path).filter(|block| top && block.is_body_row() && block.is_item()) {
             block.kind = BlockKind::Paragraph;
         }
@@ -1497,6 +1504,19 @@ impl Session {
     fn whole(&self) -> std::borrow::Cow<'_, Document> {
         let Some(outer) = &self.outer else { return std::borrow::Cow::Borrowed(&self.body) };
         let mut whole = outer.whole.clone();
+        if outer.with_root {
+            // The row and what is under it, as written here: it may have become several, or none.
+            let (index, parent) = outer.root.split_last().expect("a focus is on a row");
+            let siblings = if parent.is_empty() { Some(&mut whole.blocks) } else { whole.get_mut(parent).map(|block| &mut block.children) };
+            if let Some(siblings) = siblings.filter(|siblings| *index < siblings.len()) {
+                let mut shown = self.body.blocks.clone();
+                if let Some(first) = shown.first_mut().filter(|first| first.layout.gap.is_empty()) {
+                    first.layout.gap = outer.root_gap.clone();
+                }
+                siblings.splice(*index..*index + 1, shown);
+            }
+            return std::borrow::Cow::Owned(whole);
+        }
         if let Some(root) = whole.get_mut(&outer.root) {
             root.children = self.body.blocks.clone();
             // The empty row a focus on a row with nothing under it is given to write in.
@@ -1557,7 +1577,36 @@ impl Session {
         }
         let shown = Document { blocks: under, final_newline: true, line_ending: self.body.line_ending, ..Document::default() };
         let whole = std::mem::replace(&mut self.body, shown);
-        self.outer = Some(Outer { whole, root });
+        self.outer = Some(Outer { whole, root, with_root: false, root_gap: Vec::new() });
+        true
+    }
+
+    /// Shows only a row and what is under it: a place in the note, as a
+    /// card of what links to a page shows one, the row itself written in
+    /// with the rest. What is written is written in the note all the same.
+    /// Nothing is named. `path` is the row's as the note's file reads —
+    /// [`Note::parse`](crate::Note::parse), and so the index: its title
+    /// heading, if it has one, the first block. Says whether there is such
+    /// a row; if not, the whole note is shown.
+    pub fn focus_on_row(&mut self, path: &[usize]) -> bool {
+        self.set_focus(None);
+        // The title heading is kept apart from the body here: a block fewer at the top.
+        let mut path = path.to_vec();
+        if !self.heading.is_empty() {
+            match path.first_mut() {
+                Some(first) if *first > 0 => *first -= 1,
+                _ => return false,
+            }
+        }
+        let path = path.as_slice();
+        let Some(block) = self.body.get(path).cloned() else { return false };
+        let mut block = block;
+        // Shown first, it has nothing before it to be set apart from: its gap kept aside.
+        let root_gap = std::mem::take(&mut block.layout.gap);
+        let shown = Document { blocks: vec![block], final_newline: true, line_ending: self.body.line_ending, ..Document::default() };
+        let whole = std::mem::replace(&mut self.body, shown);
+        self.outer = Some(Outer { whole, root: path.to_vec(), with_root: true, root_gap });
+        self.project();
         true
     }
 
@@ -2403,6 +2452,44 @@ mod tests {
         assert!(!session.focus_on_links(&["2026-11-12".into()]) && session.text() == view);
         // Said in two places with nothing over both: the whole note.
         assert!(!session.focus_on_words(&["standup".into(), "later".into()]) && session.text() == view);
+    }
+
+    #[test]
+    fn a_session_focused_on_a_place_shows_and_edits_the_row_with_what_is_under_it() {
+        const NOTE: &str = "# Day\n\n- one\n\n- met [[Ada]] about\n  - the engine\n- three\n";
+        let (mut session, view) = outline(NOTE);
+        // The row a link to Ada is in, by the path the note's own references give — the index's:
+        // the row itself shown, and what is under it.
+        let place = |source: &str| crate::Note::parse(source).references().links.into_iter().find(|link| link.target == "Ada").unwrap().block;
+        assert_eq!(place(NOTE), [2], "counted with the title heading");
+        assert!(!session.focus_on_row(&[0]), "the title is no place");
+        assert!(session.focus_on_row(&place(NOTE)));
+        assert_eq!(session.text(), "met \u{FFFC} about\nthe engine");
+        assert_eq!(session.layout().lines[0].depth, 1, "the row at the margin");
+        assert_eq!(session.focus_trail(), Vec::<String>::new());
+        assert_eq!(session.focus(), None, "nothing is named for it");
+        assert_eq!(session.markdown(), NOTE, "and nothing in the note changes: the blank line over it kept");
+        // Written in — the row itself, and a row after it — it is the note that is written in, there.
+        let mut view_now = session.text().to_owned();
+        let end = view_now.len();
+        shown(&mut view_now, &session.replace(end..end, "!"));
+        shown(&mut view_now, &session.perform(end + 1..end + 1, Command::Newline).unwrap());
+        shown(&mut view_now, &session.perform(end + 2..end + 2, Command::Outdent).unwrap());
+        let end = view_now.len();
+        shown(&mut view_now, &session.replace(end..end, "after"));
+        shown(&mut view_now, &session.replace(0..0, "I "));
+        assert_eq!(session.markdown(), "# Day\n\n- one\n\n- I met [[Ada]] about\n  - the engine!\n- after\n- three\n");
+        assert!(session.set_focus(None));
+        assert_eq!(session.text(), view.replace("met", "I met").replace("the engine", "the engine!\nafter"));
+
+        // A row under another: its way down shown over it; a paragraph at the top stays one.
+        let (mut session, _) = outline("prose [[Ada]]\n\n- a\n  - b [[Ada]]\n");
+        assert_eq!(place("- a\n  - b [[Ada]]\n"), [0, 0]);
+        assert!(session.focus_on_row(&[1, 0]));
+        assert_eq!((session.text(), session.focus_trail()), ("b \u{FFFC}", vec!["a".to_owned()]));
+        assert!(session.focus_on_row(&[0]) && session.text() == "prose \u{FFFC}");
+        assert_eq!(session.markdown(), "prose [[Ada]]\n\n- a\n  - b [[Ada]]\n");
+        assert!(!session.focus_on_row(&[7]) && session.focus_trail().is_empty());
     }
 
     #[test]

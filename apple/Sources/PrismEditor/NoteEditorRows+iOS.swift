@@ -182,7 +182,15 @@ final class RowHands: NSObject, UIGestureRecognizerDelegate, @preconcurrency UIE
             // Let go where it was picked up: what can be done to the row, not a move.
             if let state = carried, hypot(point.x - state.start.x, point.y - state.start.y) < 10 {
                 finishCarrying(dropping: false)
-                showMenu(forRow: state.rows.lowerBound, at: gesture.location(in: view))
+                // As bullets: a mark held, with rows under it, and let go where it was — the row folded or unfolded.
+                let row = state.rows.lowerBound
+                if let manager, manager.theme.marks == .bullets, manager.lines.indices.contains(row), manager.lines[row].hasChildren,
+                   manager.marker(at: view.containerPoint(gesture.location(in: view)), in: view.textContainer) == row {
+                    coordinator?.perform(.toggleFold, onRows: [row])
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    return
+                }
+                showMenu(forRow: row, at: gesture.location(in: view))
                 return
             }
             finishCarrying(dropping: true)

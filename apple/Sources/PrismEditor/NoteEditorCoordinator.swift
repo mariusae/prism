@@ -418,9 +418,10 @@ extension NoteEditorView {
                 if storage.length == Int(line.start) || line.start == line.end {
                     // An empty row has no character to carry its indentation: the caret after its mark.
                     let paragraph = NSMutableParagraphStyle()
-                    paragraph.lineSpacing = BodyStyler.lineSpacing(for: line.kind, depth: line.depth, prose: parent.prose, font: parent.theme.body)
-                    paragraph.firstLineHeadIndent = BodyStyler.wordsIndent(of: line, step: parent.theme.step, prose: parent.prose)
+                    paragraph.lineSpacing = BodyStyler.lineSpacing(for: line.kind, depth: line.depth, prose: parent.prose, font: parent.theme.body, theme: parent.theme)
+                    paragraph.firstLineHeadIndent = BodyStyler.wordsIndent(of: line, step: parent.theme.step, prose: parent.prose, marks: parent.theme.marks)
                     paragraph.headIndent = paragraph.firstLineHeadIndent
+                    if let multiple = styler.lineHeightMultiple { paragraph.lineHeightMultiple = multiple }
                     attributes[.paragraphStyle] = paragraph
                 }
             } else if layout.lines.isEmpty, storage.length == 0, !parent.prose {

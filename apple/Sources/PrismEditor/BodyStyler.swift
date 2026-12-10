@@ -68,6 +68,8 @@ extension NSAttributedString.Key {
     static let prismHighlight = NSAttributedString.Key("prism.highlight")
     /// Markdown that is never seen: the caret steps over it, Delete leaves it be.
     static let prismMarkup = NSAttributedString.Key("prism.markup")
+    /// Code among words, on a tint: where the theme asks for one.
+    static let prismCode = NSAttributedString.Key("prism.code")
 }
 
 /// Dresses what a note's editor shows as what it means.
@@ -110,8 +112,11 @@ struct BodyStyler {
     /// after the handle, as Bike's list marks are. As prose, a step less: a
     /// top-level row is a paragraph, at the margin. An empty row's caret
     /// stands here too, with no character to carry it.
-    static func wordsIndent(of line: BodyLine, step: CGFloat, prose: Bool) -> CGFloat {
+    /// As a list (`EditorMarks.dots`), every mark is in the step before the
+    /// words, and no row stands further in for having one.
+    static func wordsIndent(of line: BodyLine, step: CGFloat, prose: Bool, marks: EditorMarks = .handles) -> CGFloat {
         var steps = Int(line.depth) - (prose ? 1 : 0)
+        if marks != .handles { return CGFloat(steps) * step }
         switch line.kind {
         case .item(let number, let done, let bullet) where done != nil || number != nil || bullet != "-": steps += 1
         case .quote: steps += 1
@@ -144,7 +149,7 @@ struct BodyStyler {
     /// The room before a pill's words for its icon.
     var leadWidth: CGFloat { iconSide + 5 }
     /// The room a ↗ after a link takes, with the space before it.
-    var arrowRoom: CGFloat { (size * 0.7).rounded() + 3 }
+    var arrowRoom: CGFloat { theme.inkedLinks ? (size * 0.62).rounded() : (size * 0.7).rounded() + 3 }
     var taskRoom: CGFloat { (size * 1.5).rounded(.up) }
 
     /// The room under each of a row's lines, for the line height a row of its
@@ -154,6 +159,13 @@ struct BodyStyler {
     /// heading tight (1.15), code between. As the font's own height differs
     /// from face to face, the room is what is left to the height asked for.
     static func lineSpacing(for kind: BodyLineKind, depth: UInt32, prose: Bool, font: EditorFont) -> CGFloat {
+        lineSpacing(for: kind, depth: depth, prose: prose, font: font, theme: nil)
+    }
+
+    /// The same, for a theme that may set its own line height: then each
+    /// line is the height the theme asks for, whatever its kind.
+    static func lineSpacing(for kind: BodyLineKind, depth: UInt32, prose: Bool, font: EditorFont, theme: EditorTheme?) -> CGFloat {
+        if theme?.lineHeight != nil { return 0 }
         let height: CGFloat = switch kind {
         case .heading: 1.15
         case .quote: 1.6
@@ -249,7 +261,8 @@ struct BodyStyler {
 
     var baseAttributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = Self.lineSpacing(for: .paragraph, depth: 1, prose: false, font: theme.body)
+        paragraph.lineSpacing = Self.lineSpacing(for: .paragraph, depth: 1, prose: false, font: theme.body, theme: theme)
+        if let multiple = lineHeightMultiple { paragraph.lineHeightMultiple = multiple }
         return [.font: theme.body, .foregroundColor: theme.text, .paragraphStyle: paragraph]
     }
 
@@ -277,16 +290,17 @@ struct BodyStyler {
             let range = NSRange(location: Int(line.start), length: Int(line.end - line.start))
             guard NSMaxRange(range) <= storage.length else { continue }
             let paragraph = NSMutableParagraphStyle()
-            let indent = Self.wordsIndent(of: line, step: theme.step, prose: prose) + (leadStart == Int(line.start) ? theme.step : 0)
-                + (Self.isPlain(line) && Self.holdsBoxes(layout.lines, at: index) ? theme.step : 0)
+            let indent = Self.wordsIndent(of: line, step: theme.step, prose: prose, marks: theme.marks) + (leadStart == Int(line.start) && theme.marks == .handles ? theme.step : 0)
+                + (theme.marks == .handles && Self.isPlain(line) && Self.holdsBoxes(layout.lines, at: index) ? theme.step : 0)
             paragraph.firstLineHeadIndent = indent
             paragraph.headIndent = indent
-            paragraph.paragraphSpacing = (size * (prose && line.depth <= 1 ? 0.7 : Self.outlineGap)).rounded()
+            paragraph.paragraphSpacing = theme.rowSpacing.map { (size * $0).rounded() } ?? (size * (prose && line.depth <= 1 ? 0.7 : Self.outlineGap)).rounded()
+            if let multiple = lineHeightMultiple { paragraph.lineHeightMultiple = multiple }
             switch line.kind {
             case .heading(let level):
-                let scale = Self.headingScales[min(max(Int(level), 1), 6) - 1]
-                storage.addAttribute(.font, value: theme.display(size * scale, weight: .semibold), range: range)
-                paragraph.paragraphSpacingBefore += index == 0 ? 0 : (size * 0.5).rounded()
+                let heading = theme.heading(level)
+                storage.addAttribute(.font, value: theme.display(heading.size, weight: heading.weight), range: range)
+                paragraph.paragraphSpacingBefore += index == 0 ? 0 : (size * (theme.marks == .dots ? 0.8 : 0.5)).rounded()
             case .item(_, let done, _):
                 if done == true {
                     // Done, as Bike's: struck through, thick.
@@ -301,7 +315,7 @@ struct BodyStyler {
             case .code:
                 // Only the code: its fences are Markdown, and never in the view. Room
                 // above and below it, where its fences stood, sets it apart.
-                storage.addAttribute(.font, value: theme.mono(size * 0.92), range: range)
+                storage.addAttribute(.font, value: theme.mono((size * theme.codeScale).rounded()), range: range)
                 paragraph.paragraphSpacingBefore += (size * 0.5).rounded()
                 paragraph.paragraphSpacing += (size * 0.3).rounded()
             case .rule:
@@ -341,17 +355,22 @@ struct BodyStyler {
             }
             // Where the kind of row changes — properties to words, words to a quote — room sets the groups apart.
             // A heading has its own room before it already.
-            if let previousGroup, previousGroup != group, previousGroup != .other || group != .other {
-                if case .heading = line.kind {} else { paragraph.paragraphSpacingBefore += (size * 0.55).rounded() }
+            // As a list, only rows of a list start groups: below.
+            if theme.marks != .dots, let previousGroup, previousGroup != group, previousGroup != .other || group != .other {
+                if case .heading = line.kind {} else { paragraph.paragraphSpacingBefore += (size * (theme.marks == .dots ? 0.6 : 0.55)).rounded() }
+            } else if theme.marks == .dots, index > 0, line.depth <= 1, case .item = line.kind,
+                      case .item = layout.lines[index - 1].kind, layout.lines[index - 1].depth > 1 {
+                // As a list: a top-level row after rows set in under another starts a group of its own.
+                paragraph.paragraphSpacingBefore += (size * 0.6).rounded()
             }
             previousGroup = group
             // The room between its lines, by its kind and the font it is set in.
             let lineFont: EditorFont = switch line.kind {
-            case .heading(let level): theme.display(size * Self.headingScales[min(max(Int(level), 1), 6) - 1])
-            case .code, .fence: theme.mono(size * 0.92)
+            case .heading(let level): theme.display(theme.heading(level).size)
+            case .code, .fence: theme.mono((size * theme.codeScale).rounded())
             default: theme.body
             }
-            paragraph.lineSpacing = Self.lineSpacing(for: line.kind, depth: line.depth, prose: prose, font: lineFont)
+            paragraph.lineSpacing = Self.lineSpacing(for: line.kind, depth: line.depth, prose: prose, font: lineFont, theme: theme)
             // What is read as prose — a paragraph shown as prose, a quote — runs no longer than a reader's measure.
             let readAsProse: Bool = switch line.kind {
             case .quote: true
@@ -398,7 +417,8 @@ struct BodyStyler {
                 storage.addAttribute(.prismHighlight, value: theme.highlight, range: range)
             case .code:
                 // Monospaced, and nothing behind it — as Bike's code in words.
-                storage.addAttributes([.font: theme.mono(size * 0.92)], range: range)
+                storage.addAttributes([.font: theme.mono((size * theme.codeScale).rounded())], range: range)
+                if theme.tintedCode { storage.addAttribute(.prismCode, value: true, range: range) }
             case .pageLink(let target, _):
                 let isRiver = riverName(linkTarget: target) != nil
                 let missing = !isRiver && !pageExists(target)
@@ -425,9 +445,12 @@ struct BodyStyler {
                 let bare = (storage.string as NSString).substring(with: range) == url
                 link(storage, range, to: .web(url), symbol: nil, missing: false, line: line, markupEnd: markupEnd, leaves: true)
                 if bare {
-                    // An address is a technical thing, not words: set in the face for what is said about the writing.
-                    let size = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? EditorFont)?.pointSize ?? 16
-                    storage.addAttribute(.font, value: theme.label((size * 0.92).rounded(), weight: .regular), range: range)
+                    // An address is a technical thing, not words: set in the face for what is said about the writing —
+                    // inked, in the words' own.
+                    if !theme.inkedLinks {
+                        let size = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? EditorFont)?.pointSize ?? 16
+                        storage.addAttribute(.font, value: theme.label((size * 0.92).rounded(), weight: .regular), range: range)
+                    }
                     shorten(storage, range, address: url as NSString)
                 }
             case .tag(let name):
@@ -472,6 +495,19 @@ struct BodyStyler {
         storage.endEditing()
     }
 
+    private func isTag(_ target: EditorLink) -> Bool {
+        if case .tag = target { return true }
+        return false
+    }
+
+    /// The multiple of a line's own height that makes the theme's: from the
+    /// text's face, for every row — the old way, which a heading shares.
+    var lineHeightMultiple: CGFloat? {
+        guard let height = theme.lineHeight else { return nil }
+        let body = theme.body
+        return height * size / (body.ascender - body.descender + body.leading)
+    }
+
     private func hide(_ storage: NSTextStorage, _ range: NSRange) {
         storage.addAttributes([.font: Self.hiddenFont, .foregroundColor: EditorColor.clear, .prismMarkup: true], range: range)
     }
@@ -480,8 +516,12 @@ struct BodyStyler {
         // A link to a page not written yet, or to one archived — or in a row done: in the secondary ink.
         var done = false
         if case .item(_, let state, _) = line.kind { done = state == true }
-        let tint = missing || faint || done ? theme.secondary : theme.accent
+        let tint = missing || faint || done ? theme.secondary : theme.inkedLinks ? theme.text : theme.accent
         storage.addAttributes([.foregroundColor: tint, .prismLink: LinkBox(target)], range: range)
+        // Inked, a link is told by a faint line under it.
+        if theme.inkedLinks, !isTag(target) {
+            storage.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: theme.faint], range: range)
+        }
         if missing {
             restyle(storage, range) { theme.font($0.pointSize, weight: $0.isBold ? .semibold : .regular, italic: true) }
         }
@@ -494,6 +534,10 @@ struct BodyStyler {
         // Room for the icon, on the last character of the markup before the words…
         if symbol != nil, !atom, range.location > Int(line.start) {
             storage.addAttribute(.kern, value: leadWidth, range: NSRange(location: range.location - 1, length: 1))
+        }
+        // Inked, the line under a link that leaves stops short of its ↗.
+        if theme.inkedLinks, leaves, !closes, range.length > 0 {
+            storage.removeAttribute(.underlineStyle, range: NSRange(location: NSMaxRange(range) - 1, length: 1))
         }
         // …and after them, for the ↗ of a link that leaves: on the last of the
         // markup that closes, or — an address written bare — its own last character.
@@ -655,10 +699,24 @@ final class BodyLayoutManager: NSLayoutManager {
         // Every row's handle, as Bike's — a task's too; its box is in the step after.
         for (index, row) in lines.enumerated() {
             guard let line = firstLine(of: row) else { continue }
-            if markBox(of: row, on: line).contains(point) { return index }
+            let box = markBox(of: row, on: line)
+            guard box.contains(point) else { continue }
+            // As bullets, a task's box is ticked: only the chevron's room before it folds.
+            if theme.marks == .bullets, case .item(_, .some, _) = row.kind, point.x >= box.minX + chevronRoom { return nil }
+            return index
         }
         return nil
     }
+
+    /// As bullets: the row the pointer is on, whose chevron shows if it has rows under it.
+    var hoverRow: UInt32?
+    /// As bullets: the row whose guide line is drawn, the one rows are being
+    /// read or written under — every other row's is left out.
+    var guideRow: Int?
+    /// As bullets: the room at the head of a row's step its chevron takes.
+    private var chevronRoom: CGFloat { max(theme.step - (size * 0.35).rounded() - (size * 0.95).rounded() - 1, 6) }
+    /// As bullets: where a row's mark stands across its step — a little before its words, the chevron's room before it.
+    private func bulletCentre(in box: CGRect) -> CGFloat { (box.maxX - (size * 0.35).rounded() - (size * 0.95).rounded() / 2).rounded() }
     /// What is drawn in place of the first line's bullet, if anything is.
     var lead: EditorLead?
     /// Where the first line begins, when it is a plain bulleted one: the
@@ -726,7 +784,7 @@ final class BodyLayoutManager: NSLayoutManager {
         let box = CGRect(x: 0, y: rect.minY, width: theme.step, height: rect.height)
         let diameter = max(4.5, (size * 0.3).rounded())
         theme.secondary.setFill()
-        Self.ovalPath(CGRect(x: box.midX - diameter / 2, y: baseline - theme.body.xHeight / 2 - diameter / 2, width: diameter, height: diameter).offsetBy(dx: origin.x, dy: origin.y)).fill()
+        Self.ovalPath(CGRect(x: (theme.marks == .bullets ? bulletCentre(in: box) : box.midX) - diameter / 2, y: baseline - theme.body.xHeight / 2 - diameter / 2, width: diameter, height: diameter).offsetBy(dx: origin.x, dy: origin.y)).fill()
     }
 
     /// Whether the note is being written in: an empty one being written in
@@ -867,6 +925,14 @@ final class BodyLayoutManager: NSLayoutManager {
             let baseline = line.baseline + origin.y
             var number: UInt32?, done: Bool?, bullet = "-"
             if case .item(let n, let d, let b) = row.kind { (number, done, bullet) = (n, d, b) }
+            if theme.marks == .dots {
+                drawListMark(of: row, in: box, baseline: baseline, origin: origin, number: number, done: done, bullet: bullet)
+                continue
+            }
+            if theme.marks == .bullets {
+                drawBullet(of: row, in: box, baseline: baseline, origin: origin, number: number, done: done, bullet: bullet)
+                continue
+            }
             // The note's lead — its ring, its icon — stands where a task's box would, after the row's handle.
             if let lead, leadStart == Int(row.start), done == nil, number == nil {
                 if hasHandle(row) { drawHandle(midX: box.midX, midY: baseline - font.xHeight / 2, expanded: row.hasChildren && !row.isFolded, dark: row.hasChildren && row.isFolded) }
@@ -880,7 +946,7 @@ final class BodyLayoutManager: NSLayoutManager {
             if let done {
                 let side = (size * 0.95).rounded()
                 let name = done ? "checkmark.square.fill" : "square"
-                Self.draw(symbol: name, in: CGRect(x: mark.midX - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side), pointSize: side, weight: .regular, colors: done ? [.white, theme.secondary] : [theme.secondary])
+                Self.draw(symbol: name, in: CGRect(x: mark.midX - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side), pointSize: side, weight: .regular, colors: done ? tickColors : [theme.secondary])
             } else if let number {
                 let label = "\(number)\(bullet)" as NSString
                 let attributes: [NSAttributedString.Key: Any] = [.font: EditorFont.monospacedDigitSystemFont(ofSize: size * 0.9, weight: .regular), .foregroundColor: theme.text]
@@ -898,16 +964,16 @@ final class BodyLayoutManager: NSLayoutManager {
             }
         }
         // Guide lines, as Bike's: down from an expanded row's handle, the height of what it shows.
-        for (index, row) in rows.enumerated() where row.hasChildren && !row.isFolded && hasHandle(row) {
+        for (index, row) in rows.enumerated() where (theme.marks == .handles || (theme.marks == .bullets && Int(row.start) == guideRow)) && row.hasChildren && !row.isFolded && hasHandle(row) {
             guard let first = firstLine(of: row) else { continue }
             var last = index
             while last + 1 < rows.count, rows[last + 1].depth > row.depth { last += 1 }
             guard last > index, let end = lastLine(of: rows[last]) else { continue }
-            let x = markBox(of: row, on: first).midX + origin.x
+            let x = (theme.marks == .bullets ? bulletCentre(in: markBox(of: row, on: first)) : markBox(of: row, on: first).midX) + origin.x
             let top = first.rect.maxY + origin.y
             let bottom = end.rect.maxY + origin.y
             guard top < bottom else { continue }
-            theme.text.withAlphaComponent(0.12).setFill()
+            theme.text.withAlphaComponent(theme.marks == .bullets ? 0.07 : 0.12).setFill()
             Self.roundedPath(CGRect(x: (x - 0.5).rounded(), y: top, width: 1, height: bottom - top), radius: 0).fill()
         }
 
@@ -942,7 +1008,32 @@ final class BodyLayoutManager: NSLayoutManager {
                 first = false
             }
             // …and after one that leaves the graph, a small ↗, faint.
-            if pill.leaves, let last {
+            if pill.leaves, let last, theme.inkedLinks {
+                // Inked: the last letter's line drawn short of the room after it, and a small ↗ in that room.
+                let room = (size * 0.62).rounded()
+                var end = last.rect.maxX
+                if pill.roomInside {
+                    let glyph = NSMaxRange(glyphs) - 1
+                    let box = boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+                    let face = storage.attribute(.font, at: characterIndexForGlyph(at: glyph), effectiveRange: nil) as? EditorFont ?? font
+                    end = box.maxX - room
+                    theme.faint.setFill()
+                    #if os(macOS)
+                    let (drop, thickness) = (-face.underlinePosition, face.underlineThickness)
+                    #else
+                    // UIKit's fonts say nothing of their underline: about where and as thick as AppKit's.
+                    let (drop, thickness) = (face.pointSize * 0.1, face.pointSize / 16)
+                    #endif
+                    let line = CGRect(x: box.minX + origin.x, y: last.baseline + drop + origin.y, width: max(0, end - box.minX), height: max(1, thickness))
+                    #if os(macOS)
+                    line.fill()
+                    #else
+                    UIRectFill(line)
+                    #endif
+                }
+                let side = (size * 0.5).rounded()
+                Self.draw(symbol: "arrow.up.right", in: CGRect(x: end + 2 + origin.x, y: last.baseline - font.capHeight - 1 + origin.y, width: side, height: side), pointSize: side, weight: .semibold, colors: [theme.secondary.withAlphaComponent(0.7)])
+            } else if pill.leaves, let last {
                 let side = (size * 0.7).rounded()
                 let x = (pill.roomInside ? last.rect.maxX - (side + 3) : last.rect.maxX) + 2
                 // Its middle a little over the words' middle: raised, as a mark after a word is.
@@ -990,7 +1081,28 @@ final class BodyLayoutManager: NSLayoutManager {
             let baseline = fragment.minY + start.y
             let box = CGRect(x: fragment.minX + start.x, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side).offsetBy(dx: origin.x, dy: origin.y)
             let name = task.isDone ? "checkmark.square.fill" : "square"
-            Self.draw(symbol: name, in: box, pointSize: side, weight: .regular, colors: task.isDone ? [.white, theme.secondary] : [theme.secondary])
+            Self.draw(symbol: name, in: box, pointSize: side, weight: .regular, colors: task.isDone ? self.tickColors : [theme.secondary])
+        }
+
+        // Code among words, on its tint: a little round it, as tall as its face.
+        storage.enumerateAttribute(.prismCode, in: characters) { value, range, _ in
+            guard value != nil else { return }
+            let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let face = storage.attribute(.font, at: range.location, effectiveRange: nil) as? EditorFont ?? theme.mono(size)
+            let (ascent, descent) = (face.ascender.rounded(.up), (-face.descender).rounded(.up))
+            theme.codeBackground.setFill()
+            var at = glyphs.location
+            while at < NSMaxRange(glyphs) {
+                var line = NSRange()
+                let fragment = lineFragmentRect(forGlyphAt: at, effectiveRange: &line)
+                let piece = NSIntersectionRange(line, glyphs)
+                guard piece.length > 0 else { break }
+                let bounds = boundingRect(forGlyphRange: piece, in: container)
+                let baseline = fragment.minY + location(forGlyphAt: piece.location).y
+                let rect = CGRect(x: bounds.minX - 2, y: baseline - ascent - 2, width: bounds.width + 4, height: ascent + descent + 4)
+                Self.roundedPath(rect.offsetBy(dx: origin.x, dy: origin.y), radius: 3).fill()
+                at = NSMaxRange(line)
+            }
         }
 
         // A quote's bar beside it, the height of all its lines.
@@ -1041,6 +1153,115 @@ final class BodyLayoutManager: NSLayoutManager {
             if cut.size().width <= room { break }
         }
         return cut
+    }
+
+    /// A ticked box's colours: a white tick on the quiet ink, or — inked — the page's on the text's.
+    private var tickColors: [EditorColor] { theme.inkedTicks ? [theme.background, theme.text] : [.white, theme.secondary] }
+
+    /// A row's mark as a list's (`EditorMarks.dots`), in the step before its
+    /// words: a dot, a box, a number — or the note's lead — and nothing for
+    /// a row that is none of these.
+    private func drawListMark(of row: BodyLine, in box: CGRect, baseline: CGFloat, origin: CGPoint, number: UInt32?, done: Bool?, bullet: String) {
+        let font = theme.body
+        let middle = CGPoint(x: box.midX, y: baseline - font.xHeight / 2)
+        if let lead, leadStart == Int(row.start), done == nil, number == nil {
+            return drawLead(lead, midX: box.midX, baseline: baseline, origin: origin)
+        }
+        guard case .item = row.kind else { return }
+        if let done {
+            let side = (size * 0.95).rounded()
+            let name = done ? "checkmark.square.fill" : "square"
+            Self.draw(symbol: name, in: CGRect(x: box.midX - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side), pointSize: side, weight: .regular, colors: done ? tickColors : [theme.secondary])
+        } else if let number {
+            let label = "\(number)\(bullet)" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: EditorFont.monospacedDigitSystemFont(ofSize: size, weight: .regular), .foregroundColor: theme.secondary]
+            let width = label.size(withAttributes: attributes).width
+            label.draw(at: CGPoint(x: box.maxX - 6 - width, y: baseline - (attributes[.font] as! EditorFont).ascender), withAttributes: attributes)
+        } else {
+            let dot = max(4, (font.pointSize * 0.34).rounded())
+            theme.secondary.setFill()
+            Self.ovalPath(CGRect(x: middle.x - dot / 2, y: middle.y - dot / 2, width: dot, height: dot)).fill()
+            // Tasks under it: how far along they are, round it.
+            if let progress = progress(under: row) {
+                let side = (font.pointSize * 0.95).rounded()
+                let width: CGFloat = 1.6
+                let ring = CGRect(x: middle.x - side / 2, y: middle.y - side / 2, width: side, height: side).insetBy(dx: width / 2, dy: width / 2)
+                let track = EditorBezier(ovalIn: ring)
+                track.lineWidth = width
+                theme.text.withAlphaComponent(0.1).setStroke()
+                track.stroke()
+                if progress > 0 {
+                    let arc = EditorBezier.arc(center: CGPoint(x: ring.midX, y: ring.midY), radius: ring.width / 2, fraction: min(progress, 1))
+                    arc.lineWidth = width
+                    (theme.inkedTicks ? theme.text : theme.accent).setStroke()
+                    arc.stroke()
+                }
+            }
+        }
+    }
+
+    /// As bullets, a row's one mark: its box, its number, a ring for the
+    /// tasks under it, or a dot — a halo behind it when the row is folded,
+    /// and before it, pointed at, the chevron that folds it.
+    private func drawBullet(of row: BodyLine, in box: CGRect, baseline: CGFloat, origin: CGPoint, number: UInt32?, done: Bool?, bullet: String) {
+        let font = theme.body
+        let centre = CGPoint(x: bulletCentre(in: box), y: baseline - font.xHeight / 2)
+        let folded = row.hasChildren && row.isFolded
+        if row.hasChildren, hoverRow == row.start, hasHandle(row) {
+            drawChevron(midX: (box.minX + chevronRoom * 0.3).rounded(), midY: centre.y, open: !row.isFolded)
+        }
+        if let lead, leadStart == Int(row.start), done == nil, number == nil {
+            return drawLead(lead, midX: centre.x, baseline: baseline, origin: origin)
+        }
+        guard case .item = row.kind else { return }
+        let side = (size * 0.95).rounded()
+        let square = CGRect(x: centre.x - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side)
+        if let done {
+            if folded { haloBehind(square.insetBy(dx: -3, dy: -3), round: false) }
+            Self.draw(symbol: done ? "checkmark.square.fill" : "square", in: square, pointSize: side, weight: .regular, colors: done ? tickColors : [theme.secondary])
+        } else if let number {
+            let label = "\(number)\(bullet)" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: EditorFont.monospacedDigitSystemFont(ofSize: size * 0.9, weight: .regular), .foregroundColor: theme.secondary]
+            let width = label.size(withAttributes: attributes).width
+            let at = CGPoint(x: box.maxX - 5 - width, y: baseline - font.ascender * 0.9 - 1)
+            if folded { haloBehind(CGRect(x: at.x - 4, y: centre.y - side / 2 - 2, width: width + 8, height: side + 4), round: false) }
+            label.draw(at: at, withAttributes: attributes)
+        } else if let progress = progress(under: row) {
+            // Boxes under it: how far along they are, a ring in the dot's place.
+            if folded { haloBehind(square.insetBy(dx: -3, dy: -3), round: true) }
+            drawRing(in: square.insetBy(dx: side * 0.14, dy: side * 0.14), fraction: progress, tint: theme.secondary)
+        } else {
+            let dot = max(4.5, (size * 0.3).rounded())
+            if folded { haloBehind(CGRect(x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side), round: true) }
+            theme.secondary.setFill()
+            Self.ovalPath(CGRect(x: centre.x - dot / 2, y: centre.y - dot / 2, width: dot, height: dot)).fill()
+        }
+    }
+
+    /// The soft ground a folded row's mark stands on.
+    private func haloBehind(_ rect: CGRect, round: Bool) {
+        theme.text.withAlphaComponent(0.11).setFill()
+        (round ? Self.ovalPath(rect) : Self.roundedPath(rect, radius: (rect.height * 0.28).rounded())).fill()
+    }
+
+    /// A small chevron, as a disclosure's: to the right when the row is folded, down when open.
+    private func drawChevron(midX: CGFloat, midY: CGFloat, open: Bool) {
+        let side = (size * 0.3).rounded()
+        let path = EditorBezier()
+        if open {
+            path.move(to: CGPoint(x: midX - side / 2, y: midY - side * 0.25))
+            path.addLine(to: CGPoint(x: midX, y: midY + side * 0.3))
+            path.addLine(to: CGPoint(x: midX + side / 2, y: midY - side * 0.25))
+        } else {
+            path.move(to: CGPoint(x: midX - side * 0.25, y: midY - side / 2))
+            path.addLine(to: CGPoint(x: midX + side * 0.3, y: midY))
+            path.addLine(to: CGPoint(x: midX - side * 0.25, y: midY + side / 2))
+        }
+        path.lineWidth = 1.5
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        theme.secondary.setStroke()
+        path.stroke()
     }
 
     /// A row's handle: a small triangle pointing at its words — down when its rows are shown.
@@ -1135,7 +1356,10 @@ final class BodyLayoutManager: NSLayoutManager {
     /// its last line, on the middle of their capitals.
     func foldPill(ofRow index: Int) -> CGRect? {
         // Bike shows a folded row by its dark handle, and no pill — but a paragraph, as prose, has no handle.
-        guard lines.indices.contains(index), Self.drawsFoldPills || !hasHandle(lines[index]), lines[index].isFolded, let storage = textStorage else { return nil }
+        // As bullets, a row's mark has a halo when folded: a row with no mark — a heading — has the pill.
+        var unmarked = true
+        if lines.indices.contains(index), case .item = lines[index].kind { unmarked = false }
+        guard lines.indices.contains(index), Self.drawsFoldPills || theme.marks == .dots || (theme.marks == .bullets && unmarked) || !hasHandle(lines[index]), lines[index].isFolded, let storage = textStorage else { return nil }
         let line = lines[index]
         let font = theme.body
         let height = (font.capHeight + 9).rounded()
@@ -1187,7 +1411,10 @@ final class BodyLayoutManager: NSLayoutManager {
         // An outline's box is in the step after its row's handle.
         for row in rows {
             guard case .item(_, let done, _) = row.kind, done != nil, let line = firstLine(of: row) else { continue }
-            if markBox(of: row, on: line).offsetBy(dx: theme.step, dy: 0).contains(point) { return Int(row.start) }
+            var box = markBox(of: row, on: line).offsetBy(dx: theme.marks == .handles ? theme.step : 0, dy: 0)
+            // As bullets, the step's first part is the chevron's, to fold the row: the box is the rest.
+            if theme.marks == .bullets { box = CGRect(x: box.minX + chevronRoom, y: box.minY, width: box.width - chevronRoom, height: box.height) }
+            if box.contains(point) { return Int(row.start) }
         }
         guard let storage = textStorage, storage.length > 0 else { return nil }
         let glyph = glyphIndex(for: point, in: container)

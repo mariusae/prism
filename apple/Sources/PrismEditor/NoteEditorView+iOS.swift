@@ -221,6 +221,19 @@ extension NoteEditorView.Coordinator: UITextViewDelegate {
         if snapped != textView.selectedRange { return textView.selectedRange = snapped }
         selectionChanged()
         view.showFold()
+        // As bullets: the guide line of the rows the caret is among — its row's, or the one it is under.
+        if let manager = view.layoutManager as? BodyLayoutManager, manager.theme.marks == .bullets {
+            var guide: Int?
+            if view.isFirstResponder, let index = caretRow, manager.lines.indices.contains(index) {
+                let row = manager.lines[index]
+                if row.hasChildren, !row.isFolded { guide = Int(row.start) }
+                else if let parent = manager.lines[..<index].lastIndex(where: { $0.depth < row.depth }) { guide = Int(manager.lines[parent].start) }
+            }
+            if guide != manager.guideRow {
+                manager.guideRow = guide
+                view.setNeedsDisplay()
+            }
+        }
     }
 
     public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -289,7 +302,7 @@ extension NoteEditorView.Coordinator: UITextViewDelegate {
     func emptyRowIndent(at caret: Int) -> CGFloat? {
         if layout.lines.isEmpty { return parent.prose ? 0 : parent.theme.step }
         guard let line = layout.lines.last(where: { Int($0.start) <= caret && caret <= Int($0.end) }), line.start == line.end else { return nil }
-        return BodyStyler.wordsIndent(of: line, step: parent.theme.step, prose: parent.prose)
+        return BodyStyler.wordsIndent(of: line, step: parent.theme.step, prose: parent.prose, marks: parent.theme.marks)
     }
 
     /// Sets the row at a place in or out, wherever the caret is. Says
