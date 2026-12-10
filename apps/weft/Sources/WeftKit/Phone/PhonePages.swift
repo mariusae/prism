@@ -33,6 +33,14 @@ struct StartPage: View {
     /// What the page opens with typed — "is:task", from the to-dos widget.
     static let seedKey = "WeftStartSeed"
     @State private var typed = ""
+    /// Putting the rivers in order: each row with a handle, dragged.
+    @State private var reordering = false
+    /// The rivers in the order being made, while a handle is dragged.
+    @State private var order: [String] = []
+    @State private var dragging: String?
+    @State private var dragStart = 0
+    @State private var dragShift: CGFloat = 0
+    @State private var rowHeight: CGFloat = 46
     @State private var pages: [PageInfo] = []
     @State private var tasks: [TaskInfo] = []
     @State private var names: [PageInfo] = []
@@ -108,8 +116,27 @@ struct StartPage: View {
             heading("Open")
             ForEach(store.unsavedRivers) { river in openRow(river) }
         }
-        heading("Rivers")
-        ForEach(store.otherSavedRivers) { saved in riverRow(saved, movable: true) }
+        HStack {
+            heading("Rivers")
+            Spacer()
+            if !store.otherSavedRivers.isEmpty {
+                Button(reordering ? "Done" : "Edit") {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.snappy(duration: 0.22)) { reordering.toggle() }
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.inkAccent)
+                .padding(.horizontal, 8).padding(.top, 18).padding(.bottom, 2)
+            }
+        }
+        if reordering {
+            let names = dragging == nil ? store.otherSavedRivers.map(\.name) : order
+            ForEach(names, id: \.self) { name in
+                if let saved = store.savedRivers.first(where: { $0.name == name }) { reorderRow(saved, in: names) }
+            }
+        } else {
+            ForEach(store.otherSavedRivers) { saved in riverRow(saved, movable: true) }
+        }
         listRow("New River", Emblem(symbol: "plus"), quiet: true) {
             store.newRiver()
             done()
@@ -173,6 +200,51 @@ struct StartPage: View {
                 if let index = store.rivers.firstIndex(where: { $0.id == river.id }) { withAnimation(.snappy(duration: 0.25)) { store.closeRiver(at: index) } }
             }
         }
+    }
+
+    /// A river while the rivers are put in order: its handle dragged up or down.
+    private func reorderRow(_ saved: SavedRiverInfo, in names: [String]) -> some View {
+        let isDragged = dragging == saved.name
+        return HStack(spacing: 12) {
+            EmblemView(saved.emblem, size: 26, quiet: Color.inkSecondary).frame(width: 28)
+            Text(saved.name).font(.system(size: 17)).lineLimit(1).foregroundStyle(Color.inkText)
+            Spacer(minLength: 8)
+            Image(systemName: "line.3.horizontal").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.inkSecondary)
+                .frame(width: 44, height: 28)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                        .onChanged { drag in
+                            if dragging == nil {
+                                order = names
+                                dragStart = names.firstIndex(of: saved.name) ?? 0
+                                dragging = saved.name
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            }
+                            let steps = Int((drag.translation.height / rowHeight).rounded())
+                            let to = min(max(dragStart + steps, 0), order.count - 1)
+                            if let from = order.firstIndex(of: saved.name), from != to {
+                                withAnimation(.snappy(duration: 0.18)) { order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to) }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                            }
+                            dragShift = drag.translation.height - CGFloat(to - dragStart) * rowHeight
+                        }
+                        .onEnded { _ in
+                            let made = order
+                            withAnimation(.snappy(duration: 0.2)) {
+                                dragShift = 0
+                                dragging = nil
+                            }
+                            store.orderSavedRivers(made)
+                        }
+                )
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 9)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.inkCard.opacity(isDragged ? 1 : 0)).shadow(color: .black.opacity(isDragged ? 0.18 : 0), radius: 8, y: 2))
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if $0 > 20 { rowHeight = $0 } }
+        .offset(y: isDragged ? dragShift : 0)
+        .zIndex(isDragged ? 1 : 0)
     }
 
     private func listRow(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool = false, quiet: Bool = false, italic: Bool = false, action: @escaping () -> Void) -> some View {

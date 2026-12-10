@@ -62,5 +62,5 @@ public struct RiverName: Codable, Transferable {
 }
 
 extension UTType {
-    static let weftRiver = UTType(exportedAs: "com.mariusae.weft.river")
+    public static let weftRiver = UTType(exportedAs: "com.mariusae.weft.river")
 }
