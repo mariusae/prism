@@ -114,8 +114,17 @@ struct BodyStyler {
     /// stands here too, with no character to carry it.
     /// As a list (`EditorMarks.dots`), every mark is in the step before the
     /// words, and no row stands further in for having one.
+    /// As prose, how far out a row moves: a step, its mark given up — but
+    /// as bullets, a list's row keeps its place and its bullet, a list in
+    /// the prose; only paragraphs and the like stand at the margin.
+    static func proseShift(_ line: BodyLine, prose: Bool, marks: EditorMarks) -> Int {
+        guard prose else { return 0 }
+        if marks == .bullets, case .item = line.kind { return 0 }
+        return 1
+    }
+
     static func wordsIndent(of line: BodyLine, step: CGFloat, prose: Bool, marks: EditorMarks = .handles) -> CGFloat {
-        var steps = Int(line.depth) - (prose ? 1 : 0)
+        var steps = Int(line.depth) - proseShift(line, prose: prose, marks: marks)
         if marks != .handles { return CGFloat(steps) * step }
         switch line.kind {
         case .item(let number, let done, let bullet) where done != nil || number != nil || bullet != "-": steps += 1
@@ -294,7 +303,11 @@ struct BodyStyler {
                 + (theme.marks == .handles && Self.isPlain(line) && Self.holdsBoxes(layout.lines, at: index) ? theme.step : 0)
             paragraph.firstLineHeadIndent = indent
             paragraph.headIndent = indent
-            paragraph.paragraphSpacing = theme.rowSpacing.map { (size * $0).rounded() } ?? (size * (prose && line.depth <= 1 ? 0.7 : Self.outlineGap)).rounded()
+            paragraph.paragraphSpacing = theme.rowSpacing.map { (size * $0).rounded() } ?? (size * (prose && line.depth <= 1 && Self.proseShift(line, prose: prose, marks: theme.marks) == 1 ? 0.7 : Self.outlineGap)).rounded()
+            // As prose, a paragraph straight after a list stands apart from it, as from a paragraph.
+            if prose, theme.marks == .bullets, Self.proseShift(line, prose: prose, marks: theme.marks) == 1, line.depth <= 1, index > 0, case .item = layout.lines[index - 1].kind {
+                paragraph.paragraphSpacingBefore = (size * (0.7 - Self.outlineGap)).rounded()
+            }
             if let multiple = lineHeightMultiple { paragraph.lineHeightMultiple = multiple }
             switch line.kind {
             case .heading(let level):
@@ -690,7 +703,7 @@ final class BodyLayoutManager: NSLayoutManager {
 
     /// Whether a row is drawn with its handle: as prose, a paragraph is not.
     private func hasHandle(_ row: BodyLine) -> Bool {
-        !(prose && row.depth <= 1)
+        !(prose && row.depth <= 1 && BodyStyler.proseShift(row, prose: prose, marks: theme.marks) == 1)
     }
 
     /// The row whose mark — a bullet, a number, a ring — is at a point:
@@ -840,7 +853,7 @@ final class BodyLayoutManager: NSLayoutManager {
     /// The box a row's mark is drawn in: the step before its words.
     private func markBox(of row: BodyLine, on line: (rect: CGRect, baseline: CGFloat)) -> CGRect {
         let step = theme.step
-        return CGRect(x: CGFloat(Int(row.depth) - 1 - (prose ? 1 : 0)) * step, y: line.rect.minY, width: step, height: line.rect.height)
+        return CGRect(x: CGFloat(Int(row.depth) - 1 - BodyStyler.proseShift(row, prose: prose, marks: theme.marks)) * step, y: line.rect.minY, width: step, height: line.rect.height)
     }
 
     /// Where words stand, a box for each line they are on: no further than
@@ -884,7 +897,7 @@ final class BodyLayoutManager: NSLayoutManager {
                 let glyphs = glyphRange(forCharacterRange: NSRange(location: Int(row.start), length: max(Int(row.end) - Int(row.start), 0)), actualCharacterRange: nil)
                 var rect = glyphs.length > 0 ? boundingRect(forGlyphRange: glyphs, in: container) : (firstLine(of: row)?.rect ?? .null)
                 guard !rect.isNull else { continue }
-                let left = max(CGFloat(Int(row.depth) - (prose ? 1 : 0)) * theme.step - 3, 0)
+                let left = max(CGFloat(Int(row.depth) - BodyStyler.proseShift(row, prose: prose, marks: theme.marks)) * theme.step - 3, 0)
                 rect.origin.x = left
                 rect.size.width = container.size.width - left
                 Self.roundedPath(rect.offsetBy(dx: origin.x, dy: origin.y), radius: 3).fill()
@@ -1301,7 +1314,7 @@ final class BodyLayoutManager: NSLayoutManager {
     /// How many rows a row is under: what its mark is set in by.
     func level(of row: BodyLine) -> Int {
         // Every row as a row: a top-level row of any kind is at depth 1 — as prose, a step further out.
-        Int(row.depth) - 1 - (prose ? 1 : 0)
+        Int(row.depth) - 1 - BodyStyler.proseShift(row, prose: prose, marks: theme.marks)
     }
 
     /// The row of an outline at a point of the container: its place
@@ -1368,7 +1381,7 @@ final class BodyLayoutManager: NSLayoutManager {
         guard line.end > line.start, Int(line.end) <= storage.length else {
             // No words: where they would begin.
             guard let first = firstLine(of: line) else { return nil }
-            return CGRect(origin: CGPoint(x: CGFloat(Int(line.depth) - (prose ? 1 : 0)) * theme.step, y: (first.baseline - font.capHeight / 2 - height / 2).rounded()), size: size)
+            return CGRect(origin: CGPoint(x: CGFloat(Int(line.depth) - BodyStyler.proseShift(line, prose: prose, marks: theme.marks)) * theme.step, y: (first.baseline - font.capHeight / 2 - height / 2).rounded()), size: size)
         }
         let last = glyphIndexForCharacter(at: Int(line.end) - 1)
         let fragment = lineFragmentRect(forGlyphAt: last, effectiveRange: nil)

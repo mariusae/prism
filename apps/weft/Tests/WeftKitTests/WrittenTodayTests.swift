@@ -76,3 +76,24 @@ final class EmptyNoteTests: XCTestCase {
         XCTAssertTrue(exists(kept.path))
     }
 }
+
+/// Prose is how a note is written, asked again as it is written.
+@MainActor
+final class ProseAsWrittenTests: XCTestCase {
+    func testANoteTurnsProseAsItsRowsBecomeParagraphs() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weft-prose-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("notes"), withIntermediateDirectories: true)
+        try "# Essay\n\n- one\n- two\n".write(to: folder.appendingPathComponent("notes/essay.md"), atomically: true, encoding: .utf8)
+        let store = try GraphStore(root: folder)
+        defer { store.close(); try? FileManager.default.removeItem(at: folder) }
+        let draft = store.draft(path: "notes/essay.md", title: "Essay")
+        XCTAssertFalse(draft.isProse)
+        // Delete at the start of each row's words: their marks off, paragraphs.
+        for word in ["two", "one"] {
+            let at = UInt32((draft.editor.text() as NSString).range(of: word).location)
+            _ = draft.editor.perform(selectionStart: at, selectionEnd: at, command: .deleteBackward)
+            draft.changed()
+        }
+        XCTAssertTrue(draft.isProse, draft.editor.markdown())
+    }
+}

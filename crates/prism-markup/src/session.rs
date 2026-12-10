@@ -490,10 +490,16 @@ impl Session {
         }
     }
 
+    /// Whether a row is at the note's top level — where a paragraph is
+    /// prose — and not under a row, nor in a card that shows only one.
+    fn at_top(&self, path: &[usize]) -> bool {
+        path.len() == 1 && self.outer.as_ref().is_none_or(|outer| outer.with_root && outer.root.len() == 1)
+    }
+
     /// A body row at the top level, written `- `, made a paragraph — the
     /// same row, written the other way. Nothing else is changed.
     fn as_paragraph(&mut self, path: &[usize]) {
-        let top = path.len() == 1 && self.outer.as_ref().is_none_or(|outer| outer.with_root && outer.root.len() == 1);
+        let top = self.at_top(path);
         if let Some(block) = self.body.get_mut(path).filter(|block| top && block.is_body_row() && block.is_item()) {
             block.kind = BlockKind::Paragraph;
         }
@@ -809,6 +815,12 @@ impl Session {
                     BlockKind::Quote | BlockKind::Heading(_) => true,
                     _ => false,
                 };
+                // Return on an empty plain row at the note's top level: out of the
+                // list, into prose — the row a paragraph, where it is.
+                if block.text.is_empty() && !typed && block.children.is_empty() && kind != BlockKind::Paragraph && self.at_top(&path) {
+                    outline::set_kind(&mut self.body, &path, BlockKind::Paragraph);
+                    return Some(self.changed(before, (path, 0), None));
+                }
                 if block.text.is_empty() && typed {
                     let plain = if matches!(kind, BlockKind::Item(_)) || path.len() > 1 {
                         BlockKind::Item(Item { marker: Marker::Bullet('-'), task: None })
@@ -870,6 +882,14 @@ impl Session {
                     return Some(self.changed(before, (typed_path, typed.len()), None));
                 }
                 match kind {
+                    // A plain row at the note's top level, nothing under it: its mark
+                    // taken off — a paragraph, the same row. Delete again joins it to
+                    // the row before. (A row with rows under it is written `- ` anyway.)
+                    BlockKind::Item(Item { task: None, marker: Marker::Bullet('-') })
+                        if self.at_top(&path) && self.body.get(&path).is_some_and(|block| block.children.is_empty()) =>
+                    {
+                        outline::set_kind(&mut self.body, &path, BlockKind::Paragraph);
+                    }
                     // A bulleted row: a body row again.
                     BlockKind::Item(Item { task: None, marker: Marker::Bullet(bullet) }) if bullet != '-' => {
                         outline::set_kind(&mut self.body, &path, BlockKind::Item(Item { marker: Marker::Bullet('-'), task: None }));
@@ -2736,6 +2756,40 @@ mod tests {
     }
 
     #[test]
+    fn a_top_level_rows_mark_goes_by_delete_or_return_into_prose() {
+        // Delete at the start of a top-level row: a paragraph. Again: joined to the row before.
+        let (mut session, view) = outline("- one\n- two\n");
+        let at = view.find("two").unwrap();
+        session.perform(at..at, Command::DeleteBackward).unwrap();
+        assert_eq!(session.markdown(), "- one\n\ntwo\n");
+        session.perform(at..at, Command::DeleteBackward).unwrap();
+        assert_eq!(session.markdown(), "- onetwo\n");
+        // Under a row, or with rows under it, Delete joins as before.
+        let (mut under, view) = outline("- one\n  - two\n");
+        let at = view.find("two").unwrap();
+        under.perform(at..at, Command::DeleteBackward).unwrap();
+        assert_eq!(under.markdown(), "- onetwo\n");
+        // Return on an empty top-level row: out of the list, a paragraph; on, paragraphs.
+        let (mut list, _) = outline("- one\n");
+        let end = list.text().len();
+        list.perform(end..end, Command::Newline).unwrap();
+        list.perform(end + 1..end + 1, Command::Newline).unwrap();
+        list.replace(end + 1..end + 1, "Prose.");
+        let end = list.text().len();
+        list.perform(end..end, Command::Newline).unwrap();
+        list.replace(end + 1..end + 1, "More.");
+        assert_eq!(list.markdown(), "- one\n\nProse.\n\nMore.\n");
+        assert!(list.reads_as_prose());
+        // Under a row, an empty row stays a row: Return makes the next.
+        let (mut deep, _) = outline("- one\n  - two\n");
+        let end = deep.text().len();
+        deep.perform(end..end, Command::Newline).unwrap();
+        deep.perform(end + 1..end + 1, Command::Newline).unwrap();
+        deep.replace(end + 2..end + 2, "three");
+        assert_eq!(deep.markdown(), "- one\n  - two\n  - \n  - three\n");
+    }
+
+    #[test]
     fn delete_at_a_rows_start_unmakes_it_then_joins_it_to_the_row_before() {
         let (mut session, mut view) = outline("- one\n+ [ ] two\n  - under two\n");
         let at = view.find("two").unwrap();
@@ -3157,8 +3211,11 @@ mod tests {
         assert_eq!(view, "one\ntwo!\npasted\nthree");
         assert!(session.markdown().contains("  - also under\n- pasted\n- three\n"));
         shown(&mut view, &session.undo().unwrap());
-        // Delete at the start of the row after it: joined onto the folded row, not onto a row out of sight.
+        // Delete at the start of the row after it: first its mark off, then joined onto
+        // the folded row, not onto a row out of sight.
         let three = view.find("three").unwrap();
+        session.perform(three..three, Command::DeleteBackward).unwrap();
+        assert!(unmarked(&session).ends_with("\n\nthree\n"), "a paragraph first");
         let change = session.perform(three..three, Command::DeleteBackward).unwrap();
         shown(&mut view, &change);
         assert_eq!((view.as_str(), change.selection), ("one\ntwo!three", 8..8));

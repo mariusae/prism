@@ -523,7 +523,7 @@ struct PhoneCard: View {
                 onFollow: { follow($0) }
             )
             .fixedSize(horizontal: false, vertical: true)
-            .id(isFocus ? "focus" : draft.isProse ? "prose" : "outline")
+            .id(isFocus ? "focus" : "note")
             // Edit's caret at the end is for that once: written in no more, it is let go of.
             .onChange(of: isWriting) { _, writing in if !writing, river.writingAtEnd == card.id { river.writingAtEnd = nil } }
         }

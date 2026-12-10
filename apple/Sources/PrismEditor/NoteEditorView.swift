@@ -195,7 +195,7 @@ public struct NoteEditorView: NSViewRepresentable {
         let other = coordinator.parent.editor !== editor
         let marked = coordinator.parent.marks != marks || coordinator.parent.markAt != markAt
         let folds = other || coordinator.parent.foldedRows != foldedRows
-        let looks = coordinator.parent.refresh != refresh || coordinator.parent.theme.size != theme.size || coordinator.parent.theme.face != theme.face || coordinator.parent.lead != lead
+        let looks = coordinator.parent.refresh != refresh || coordinator.parent.theme.size != theme.size || coordinator.parent.theme.face != theme.face || coordinator.parent.lead != lead || coordinator.parent.prose != prose
         coordinator.parent = self
         defer { if marked || other { coordinator.showMarks(goingTo: coordinator.parent.markAt != nil && marked) } }
         let refolded = folds && coordinator.takeFolds(anew: other)

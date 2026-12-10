@@ -2230,6 +2230,7 @@ public final class PageDraft {
     public func changed(from card: Card.ID) {
         guard let view = views[card] else { return changed() }
         editor = NoteEditor.open(source: view.editor.markdown())
+        isProse = chosenProse()
         editor.setProse(prose: isProse)
         revision += 1
         views[card] = (view.editor, revision, view.key)
@@ -2286,8 +2287,19 @@ public final class PageDraft {
 
     /// The note was changed in its editor.
     public func changed() {
+        reconsiderProse()
         revision += 1
         touch()
+    }
+
+    /// Prose or outline is how the note is written, so it is asked again as
+    /// it is written: a note gone mostly paragraphs is shown as prose at
+    /// once, and back as an outline when it is mostly rows again.
+    private func reconsiderProse() {
+        let prose = chosenProse()
+        guard prose != isProse else { return }
+        isProse = prose
+        editor.setProse(prose: prose)
     }
 
     public var isBlank: Bool {
