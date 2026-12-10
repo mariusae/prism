@@ -212,6 +212,8 @@ pub fn run(db: &Connection, query: &Query, options: &QueryOptions<'_>) -> Result
                     "day" | "week" | "note" => statement.condition(format!("{not}notes.kind = ?"), [what.clone()]),
                     "conflicted" => statement.condition(format!("{not}notes.conflicted"), []),
                     "blank" => statement.condition(format!("{not}notes.blank"), []),
+                    // A to-do is a checkbox row: a note is one to do while it holds an open one.
+                    "task" => statement.condition(format!("notes.path {not}IN (SELECT path FROM tasks WHERE done = 0)"), []),
                     field => statement.condition(format!("notes.path {not}{MARKED}"), [field.to_owned()]),
                 }
             }

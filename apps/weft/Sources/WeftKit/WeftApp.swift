@@ -316,19 +316,9 @@ public struct WeftMacApp: App {
         if store.rivers.count > 1 { store.closeRiver(at: store.currentRiver) } else { NSApp.keyWindow?.performClose(nil) }
     }
 
-    /// To-do or not: the rows being written in; or, with no card written in, the
-    /// chosen card's note itself — to-do, and back to a note (a done one, to a note too).
+    /// A checkbox on the rows being written in, or off them.
     private func toggleToDo() {
-        if let text = NoteTextView.writing, text.window?.firstResponder === text {
-            if !text.run(.toggleTask) { NSSound.beep() }
-            return
-        }
-        guard let store, let id = store.river.selected, let card = store.river.card(id), !NotePath.isDay(card.path) else { return NSSound.beep() }
-        let draft = store.draft(path: card.path, title: card.title)
-        guard draft.exists else { return NSSound.beep() }
-        // A note is no longer made a to-do; one made so before is ticked off, or opened again.
-        guard draft.task != .none else { return NSSound.beep() }
-        withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .todo ? .done : .todo) }
+        guard let text = NoteTextView.writing, text.window?.firstResponder === text, text.run(.toggleTask) else { return NSSound.beep() }
     }
 
     /// The first line of the card chosen — the one being written in, if one is — made its title.

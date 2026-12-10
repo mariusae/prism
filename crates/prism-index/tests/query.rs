@@ -202,3 +202,22 @@ fn archived_pages_are_left_out_unless_asked_for_and_found_last() {
     let named = Catalog::complete(index.connection(), "", 20).unwrap();
     assert_eq!(named.last().map(|row| row.title.as_str()), Some("Grace Hopper"));
 }
+
+#[test]
+fn a_to_do_is_a_note_with_an_open_checkbox() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = Repository::init(dir.path(), "main").unwrap();
+    let write = |path: &str, content: &str| {
+        let file = dir.path().join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write("notes/open.md", "# Open\n\n- [ ] still to do\n- [x] done\n");
+    write("notes/round.md", "# Round\n\n+ [ ] written as Reflect wrote them\n");
+    write("notes/done.md", "# Done\n\n- [x] all done\n");
+    write("notes/marked.md", "---\ntask: todo\n---\n# Marked\n\n- no boxes\n");
+    let mut index = Indexer::in_memory(prism_index::standard()).unwrap();
+    index.update(&repo, repo.snapshot(&SnapshotOptions::default()).unwrap().tree).unwrap();
+    assert_eq!(titles(&index, "is: task\nsort: title"), ["Open", "Round"]);
+    assert_eq!(titles(&index, "is not: task\nsort: title"), ["Done", "Marked"]);
+}

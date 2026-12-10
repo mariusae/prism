@@ -46,11 +46,7 @@ final class Pill: NSObject {
 /// A task's box, drawn where its marker is written.
 final class TaskBox: NSObject {
     let isDone: Bool
-    let isRound: Bool
-    init(isDone: Bool, isRound: Bool) {
-        self.isDone = isDone
-        self.isRound = isRound
-    }
+    init(isDone: Bool) { self.isDone = isDone }
 }
 
 /// The link under some words: what a click follows.
@@ -123,6 +119,22 @@ struct BodyStyler {
         }
         return CGFloat(steps) * step
     }
+    /// A row with no mark of its own: no box, no number, no bullet — a body row, as Bike's.
+    static func isPlain(_ line: BodyLine) -> Bool {
+        if case .item(.none, .none, "-") = line.kind { return true }
+        return false
+    }
+
+    /// Whether any row set in under the one at `index` has a box.
+    static func holdsBoxes(_ lines: [BodyLine], at index: Int) -> Bool {
+        let depth = lines[index].depth
+        for line in lines[(index + 1)...] {
+            guard line.depth > depth else { return false }
+            if case .item(_, .some, _) = line.kind { return true }
+        }
+        return false
+    }
+
     /// A note's first heading is its own; those under it are structure, and read
     /// as a section's name — at the body's size, set apart by weight and room.
     static let headingScales: [CGFloat] = [1.3, 1.02, 1, 1, 0.95, 0.95]
@@ -266,6 +278,7 @@ struct BodyStyler {
             guard NSMaxRange(range) <= storage.length else { continue }
             let paragraph = NSMutableParagraphStyle()
             let indent = Self.wordsIndent(of: line, step: theme.step, prose: prose) + (leadStart == Int(line.start) ? theme.step : 0)
+                + (Self.isPlain(line) && Self.holdsBoxes(layout.lines, at: index) ? theme.step : 0)
             paragraph.firstLineHeadIndent = indent
             paragraph.headIndent = indent
             paragraph.paragraphSpacing = (size * (prose && line.depth <= 1 ? 0.7 : Self.outlineGap)).rounded()
@@ -427,14 +440,14 @@ struct BodyStyler {
                     storage.addAttribute(.foregroundColor, value: theme.faint, range: range)
                 }
             case .bullet:
-                if case .item(let number, let done, let bullet) = line.kind {
+                if case .item(let number, let done, _) = line.kind {
                     if number != nil {
                         storage.addAttribute(.foregroundColor, value: theme.faint, range: range)
                     } else if let done {
                         // The box stands where the marker is written, in room of its own.
                         let first = NSRange(location: range.location, length: 1)
                         let glyph = width(of: storage, from: first.location, to: first.location + 1)
-                        storage.addAttributes([.foregroundColor: EditorColor.clear, .kern: max(taskRoom - glyph, 0), .prismTask: TaskBox(isDone: done, isRound: bullet == "+")], range: first)
+                        storage.addAttributes([.foregroundColor: EditorColor.clear, .kern: max(taskRoom - glyph, 0), .prismTask: TaskBox(isDone: done)], range: first)
                         if range.length > 1 {
                             storage.addAttributes([.font: Self.hiddenFont, .foregroundColor: EditorColor.clear], range: NSRange(location: range.location + 1, length: range.length - 1))
                         }
@@ -866,13 +879,18 @@ final class BodyLayoutManager: NSLayoutManager {
             let mark = box.offsetBy(dx: theme.step, dy: 0)
             if let done {
                 let side = (size * 0.95).rounded()
-                let name = bullet == "+" ? (done ? "checkmark.circle.fill" : "circle") : (done ? "checkmark.square.fill" : "square")
+                let name = done ? "checkmark.square.fill" : "square"
                 Self.draw(symbol: name, in: CGRect(x: mark.midX - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side), pointSize: side, weight: .regular, colors: done ? [.white, theme.secondary] : [theme.secondary])
             } else if let number {
                 let label = "\(number)\(bullet)" as NSString
                 let attributes: [NSAttributedString.Key: Any] = [.font: EditorFont.monospacedDigitSystemFont(ofSize: size * 0.9, weight: .regular), .foregroundColor: theme.text]
                 let width = label.size(withAttributes: attributes).width
                 label.draw(at: CGPoint(x: mark.maxX - 6 - width, y: baseline - font.ascender * 0.9 - 1), withAttributes: attributes)
+            } else if case .item = row.kind, let progress = progress(under: row) {
+                // Boxes under it: how far along they are, a ring where its mark stands.
+                let side = (size * 0.95).rounded()
+                let ring = CGRect(x: mark.midX - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side)
+                drawRing(in: ring.insetBy(dx: side * 0.14, dy: side * 0.14), fraction: progress, tint: theme.secondary)
             } else if bullet != "-", case .item = row.kind {
                 let diameter = max(4.5, (size * 0.3).rounded())
                 theme.text.setFill()
@@ -971,7 +989,7 @@ final class BodyLayoutManager: NSLayoutManager {
             let side = (size * 0.95).rounded()
             let baseline = fragment.minY + start.y
             let box = CGRect(x: fragment.minX + start.x, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side).offsetBy(dx: origin.x, dy: origin.y)
-            let name = task.isRound ? (task.isDone ? "checkmark.circle.fill" : "circle") : (task.isDone ? "checkmark.square.fill" : "square")
+            let name = task.isDone ? "checkmark.square.fill" : "square"
             Self.draw(symbol: name, in: box, pointSize: side, weight: .regular, colors: task.isDone ? [.white, theme.secondary] : [theme.secondary])
         }
 

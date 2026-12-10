@@ -274,7 +274,7 @@ struct PhoneCard: View {
     private var showsDrawer: Bool { isSelected }
     /// Its icon — or, holding a checklist and given none, how far along that is.
     private var emblem: Emblem {
-        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay ? "calendar" : nil, letter: false, progress: draft.task == .none ? draft.checklist : nil)
+        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay ? "calendar" : nil, letter: false, progress: draft.checklist)
     }
     private var titleFont: Font { TextSettings.font(TextSettings.titleSize, weight: .semibold, role: .display) }
     /// Whether the note has anything to read: a link note's address, a link, a PDF.
@@ -395,26 +395,11 @@ struct PhoneCard: View {
 
     // MARK: Parts
 
-    /// What stands before the title, as its first character would: a to-do's ring, or the note's icon.
+    /// What stands before the title, as its first character would: the note's icon, or how far its checkboxes are along.
     @ViewBuilder private func lead(size: CGFloat) -> some View {
-        switch draft.task {
-        case .none:
-            if emblem.isShown {
-                EmblemView(emblem, size: size, style: .plain, quiet: Color.inkSecondary)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size * 0.2 }
-            }
-        case .todo, .done:
-            Button { withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .done ? .todo : .done) } } label: {
-                Image(systemName: draft.task == .done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: size * 0.95))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(draft.task == .done ? AnyShapeStyle(.white) : AnyShapeStyle(Color.inkSecondary), Color.inkAccent)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: size * 1.4, height: size * 1.3)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: draft.task == .done)
+        if emblem.isShown {
+            EmblemView(emblem, size: size, style: .plain, quiet: Color.inkSecondary)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size * 0.2 }
         }
     }
 
@@ -441,8 +426,7 @@ struct PhoneCard: View {
                     Text(emblem.caption(isDay ? draft.label : draft.title))
                         .font(titleFont)
                         .italic(!draft.exists)
-                        .strikethrough(draft.task == .done, color: Color.inkSecondary)
-                        .foregroundStyle(draft.task == .done ? Color.inkSecondary : Color.inkText)
+                        .foregroundStyle(Color.inkText)
                         .lineLimit(2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -542,21 +526,15 @@ struct PhoneCard: View {
             .id(isFocus ? "focus" : draft.isProse ? "prose" : "outline")
             // Edit's caret at the end is for that once: written in no more, it is let go of.
             .onChange(of: isWriting) { _, writing in if !writing, river.writingAtEnd == card.id { river.writingAtEnd = nil } }
-            .opacity(draft.task == .done ? 0.5 : 1)
         }
     }
 
     /// A note with no title has its ring or icon at the head of its first line, in place of the bullet.
     private var editorLead: EditorLead? {
         guard !showsHeader else { return nil }
-        switch draft.task {
-        case .todo: return EditorLead(symbol: "circle")
-        case .done: return EditorLead(symbol: "checkmark.circle.fill", isDone: true)
-        case .none:
-            let tint = emblem.color.map { PlatformColor($0.color) }
-            if let progress = emblem.progress { return EditorLead(symbol: "circle", tint: tint, progress: progress) }
-            return emblem.symbol.map { EditorLead(symbol: $0, tint: tint) }
-        }
+        let tint = emblem.color.map { PlatformColor($0.color) }
+        if let progress = emblem.progress { return EditorLead(symbol: "circle", tint: tint, progress: progress) }
+        return emblem.symbol.map { EditorLead(symbol: $0, tint: tint) }
     }
 
     private func isFrontTag(_ tag: String) -> Bool {
@@ -569,7 +547,7 @@ struct PhoneCard: View {
     }
 
     private func leadTapped() {
-        if draft.task == .none { choosesLook = true } else { withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .done ? .todo : .done) } }
+        choosesLook = true
     }
 
     private var foot: some View {
@@ -644,7 +622,7 @@ struct PhoneCard: View {
             lead(size: TextSettings.size * 1.1)
             let thumb = draft.firstPicture.flatMap { Pictures.image(at: $0.address, in: store) }
             let named = !(thumb != nil && draft.isUntitled && draft.label == "Untitled")
-            Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(draft.task == .done ? Color.inkSecondary : Color.inkText).strikethrough(draft.task == .done))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
+            Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText)))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
                 .font(TextSettings.font(TextSettings.size))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -711,13 +689,7 @@ struct PhoneCard: View {
         let inbox = store.isInInbox(card.path)
             ? SwipeAction(name: "Out of Inbox", symbol: "tray.and.arrow.up", tint: .blue) { store.toggleInbox(path: card.path, title: draft.title) }
             : SwipeAction(name: "Inbox", symbol: "tray.and.arrow.down", tint: .blue) { store.toggleInbox(path: card.path, title: draft.title) }
-        switch draft.task {
-        case .todo: return [SwipeAction(name: "Done", symbol: "checkmark.circle.fill", tint: .green) { draft.setTask(.done) }, inbox]
-        case .done: return [SwipeAction(name: "To Do", symbol: "circle", tint: .orange) { draft.setTask(.todo) }, inbox]
-        case .none:
-            let todo = SwipeAction(name: "To Do", symbol: "circle", tint: .orange) { draft.setTask(.todo) }
-            return store.isInInbox(card.path) ? [inbox, todo] : [todo, inbox]
-        }
+        return [inbox]
     }
 
     private var trailingActions: [SwipeAction] {
@@ -762,12 +734,6 @@ struct PhoneCard: View {
         // What the note is.
         if draft.exists, !isDay {
             Section {
-                // A note made a to-do before there was one kind of to-do: still ticked off here.
-                switch draft.task {
-                case .none: EmptyView()
-                case .todo: Button("Mark Done", systemImage: "checkmark.circle") { draft.setTask(.done) }
-                case .done: Button("Mark Not Done", systemImage: "circle") { draft.setTask(.todo) }
-                }
                 // Pin is in the row of three when there is nothing to read.
                 if canRead { Button(store.isPinned(card.path) ? "Unpin" : "Pin", systemImage: store.isPinned(card.path) ? "pin.slash" : "pin") { store.togglePinned(path: card.path, title: draft.title) } }
                 Button(store.isInInbox(card.path) ? "Out of the Inbox" : "Add to Inbox", systemImage: store.isInInbox(card.path) ? "tray.and.arrow.up" : "tray.and.arrow.down") { store.toggleInbox(path: card.path, title: draft.title) }

@@ -55,7 +55,7 @@ struct CardView: View {
 
     /// Its icon — or, holding a checklist and given none, how far along that is.
     private var emblem: Emblem {
-        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay ? "calendar" : nil, letter: false, progress: draft.task == .none ? draft.checklist : nil)
+        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay ? "calendar" : nil, letter: false, progress: draft.checklist)
     }
     private var isSelected: Bool { river.selected == card.id }
     private var isWriting: Bool { river.writing == card.id }
@@ -208,8 +208,8 @@ struct CardView: View {
         content().padding(.leading, Measures.margin)
     }
 
-    /// Whether there is anything to stand before the title: a to-do's ring, or an icon.
-    private var hasLead: Bool { draft.task != .none || emblem.isShown }
+    /// Whether there is anything to stand before the title: an icon, or how far its checkboxes are along.
+    private var hasLead: Bool { emblem.isShown }
 
     /// The lead, hung in the margin before the words: as wide as the margin, and drawn there.
     /// Its slot and the row's `spacing` after it are the margin's width: the row it
@@ -221,52 +221,31 @@ struct CardView: View {
     /// How far a row with a lead hung in the margin is drawn to the left.
     private var hangs: CGFloat { hasLead ? -Measures.margin : 0 }
 
-    /// What stands before the title, as its first character would: a
-    /// to-do's ring, which checks it off; or the note's icon, if it has
-    /// one — a day's calendar, a link's, one it was given — which, clicked,
-    /// is where it is chosen. A note with neither has nothing here.
+    /// What stands before the title, as its first character would: the
+    /// note's icon, if it has one — a day's calendar, a link's, one it was
+    /// given — or, holding checkboxes, how far along they are. Clicked, it
+    /// is where an icon is chosen. A note with neither has nothing here.
     @ViewBuilder private func lead(size: CGFloat) -> some View {
-        switch draft.task {
-        case .none:
-            if emblem.isShown {
-                Button { choosesLook = true } label: { EmblemView(emblem, size: size, style: .plain, quiet: Color.inkSecondary).contentShape(Rectangle()) }
-                    .buttonStyle(.plain)
-                    .disabled(!draft.exists)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size * 0.2 }
-                    .help("Choose an icon and a colour")
-            }
-        case .todo, .done:
-            Button { withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .done ? .todo : .done) } } label: {
-                Image(systemName: draft.task == .done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: size * 0.9))
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(draft.task == .done ? AnyShapeStyle(.white) : AnyShapeStyle(Color.inkSecondary), Color.inkAccent)
-                    .contentTransition(.symbolEffect(.replace))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(draft.task == .done ? "Mark Not Done" : "Mark Done")
+        if emblem.isShown {
+            Button { choosesLook = true } label: { EmblemView(emblem, size: size, style: .plain, quiet: Color.inkSecondary).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .disabled(!draft.exists)
+                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - size * 0.2 }
+                .help("Choose an icon and a colour")
         }
     }
 
     /// What a note with no title has at the head of its first line, in
-    /// place of that line's bullet: its ring, if it is a to-do; else its
+    /// place of that line's bullet: how far its checkboxes are along, or its
     /// icon, if it has one. The editor draws it, as it draws the bullets.
     private var editorLead: EditorLead? {
         guard !showsHeader else { return nil }
-        switch draft.task {
-        case .todo: return EditorLead(symbol: "circle")
-        case .done: return EditorLead(symbol: "checkmark.circle.fill", isDone: true)
-        case .none:
-            let tint = emblem.color.map { PlatformColor($0.color) }
-            if let progress = emblem.progress { return EditorLead(symbol: "circle", tint: tint, progress: progress) }
-            return emblem.symbol.map { EditorLead(symbol: $0, tint: tint) }
-        }
+        let tint = emblem.color.map { PlatformColor($0.color) }
+        if let progress = emblem.progress { return EditorLead(symbol: "circle", tint: tint, progress: progress) }
+        return emblem.symbol.map { EditorLead(symbol: $0, tint: tint) }
     }
 
-    private func leadClicked() {
-        if draft.task == .none { choosesLook = true } else { withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .done ? .todo : .done) } }
-    }
+    private func leadClicked() { choosesLook = true }
 
     /// Whether the card has no title to show: a note never given one.
     private var isUntitled: Bool { !isDay && draft.isUntitled }
@@ -426,8 +405,7 @@ struct CardView: View {
                         Text(emblem.caption(isDay ? draft.label : draft.title))
                             .font(titleFont)
                             .italic(!draft.exists)
-                            .strikethrough(draft.task == .done, color: Color.inkSecondary)
-                            .foregroundStyle(draft.task == .done ? Color.inkSecondary : Color.inkText)
+                            .foregroundStyle(Color.inkText)
                             .lineLimit(1)
                             .onTapGesture(count: 2) { if !isDay { startRenaming() } }
                             .onTapGesture { fold() }
@@ -572,7 +550,6 @@ struct CardView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .id(isFocus ? "focus" : draft.isProse ? "prose" : "outline")
                 // A to-do done is set back: there, and no longer asking.
-                .opacity(draft.task == .done ? 0.5 : 1)
             }
         }
     }
@@ -641,7 +618,7 @@ struct CardView: View {
                 // Called by its title — or, never given one, by its first words;
                 // a note that is only a picture is called nothing, and shown by it.
                 let named = !(thumb != nil && draft.isUntitled && draft.label == "Untitled")
-                Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(draft.task == .done ? Color.inkSecondary : Color.inkText).strikethrough(draft.task == .done))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
+                Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText)))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
                     .font(TextSettings.font(TextSettings.size))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -687,12 +664,6 @@ struct CardView: View {
         }
         if draft.exists, !isDay {
             Button(store.isPinned(card.path) ? "Unpin" : "Pin", systemImage: store.isPinned(card.path) ? "pin.slash" : "pin") { store.togglePinned(path: card.path, title: draft.title) }
-            // A note made a to-do before there was one kind of to-do: still ticked off here.
-            switch draft.task {
-            case .none: EmptyView()
-            case .todo: Button("Mark Done", systemImage: "checkmark.circle") { draft.setTask(.done) }
-            case .done: Button("Mark Not Done", systemImage: "circle") { draft.setTask(.todo) }
-            }
         }
         Button(card.folded ? "Unfold" : "Fold", systemImage: card.folded ? "chevron.down" : "chevron.right") { fold() }
         Divider()

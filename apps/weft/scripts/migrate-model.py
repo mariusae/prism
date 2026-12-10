@@ -9,7 +9,8 @@ Changes, each said as it is made:
   link at its end, if that river does not hold it already; the field goes.
 - `topic: true`: the field goes. Open as River is how any note is a river.
 - `task: todo` (a note that was a to-do): a row `- [ ] [[note]]` at the top
-  of today's page, and the field goes. `task: done` notes are left alone.
+  of today's page, and the field goes. `task: done`, and the `done:` day
+  beside it, go too: a to-do is a checkbox row, and nothing else.
 - `snoozed_until:`: past, the field goes; to come, it becomes
   `returns: <day>` and `returns_to: Inbox`.
 - `id:`, `created:`, `modified:` (left by the Reflect import): gone. Git
@@ -144,6 +145,7 @@ def main():
             continue
         kept, said = [], []
         stem = os.path.splitext(os.path.basename(path))[0]
+        was_task = any(name == "task" for name, _ in entries(fields))
         for name, lines in entries(fields):
             if name in DROP:
                 count(name)
@@ -166,6 +168,13 @@ def main():
                 todos.append(stem)
                 count("task")
                 said.append(f"task: todo taken out, a row on daily/{today}.md")
+                continue
+            if name == "task":
+                count("task done")
+                said.append(f"task: {value(lines)} taken out")
+                continue
+            if name == "done" and was_task:
+                said.append(f"done: {value(lines)} taken out")
                 continue
             if name == "snoozed_until":
                 count("snoozed_until")

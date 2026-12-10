@@ -2469,9 +2469,6 @@ public final class PageDraft {
         setField(key, values: editor.isMarked(key: key) ? [] : ["true"])
     }
 
-    /// A page that is itself a thing to do.
-    public enum TaskState { case none, todo, done }
-
     /// The note's checklist, if it holds one: its boxes ticked, of all.
     public var checklist: (done: Int, total: Int)? {
         _ = revision
@@ -2482,30 +2479,6 @@ public final class PageDraft {
             if ticked { done += 1 }
         }
         return total > 0 ? (done, total) : nil
-    }
-
-    public var task: TaskState {
-        _ = revision
-        switch editor.field(key: "task") {
-        case "todo": return .todo
-        case "done": return .done
-        default: return .none
-        }
-    }
-
-    public func setTask(_ task: TaskState) {
-        switch task {
-        case .none:
-            _ = editor.removeField(key: "task")
-            _ = editor.removeField(key: "done")
-        case .todo:
-            editor.setField(key: "task", value: "todo")
-            _ = editor.removeField(key: "done")
-        case .done:
-            editor.setField(key: "task", value: "done")
-            editor.setField(key: "done", value: Days.name(Date()))
-        }
-        changed()
     }
 
     public func fields() -> [FrontmatterField] {

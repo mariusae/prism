@@ -211,9 +211,9 @@ impl Block {
         Block::new(BlockKind::Item(Item { marker: Marker::Bullet('-'), task: None }), text)
     }
 
-    /// `+ [ ] text`: a task, as Prism writes them.
+    /// `- [ ] text`: a task, as Prism writes them.
     pub fn task(text: impl Into<String>) -> Block {
-        Block::new(BlockKind::Item(Item { marker: Marker::Bullet('+'), task: Some(Task::Open) }), text)
+        Block::new(BlockKind::Item(Item { marker: Marker::Bullet('-'), task: Some(Task::Open) }), text)
     }
 
     /// `1. text`.
@@ -1161,7 +1161,7 @@ mod tests {
         document.blocks.push(Block::quote("said\ntwice"));
         document.blocks.push(Block::rule());
         let written = document.to_markdown();
-        assert_eq!(written, "## Plan\n- first\n  + [ ] sub\n\n  a note\n1. numbered\n   - under\n````md\n```\ninner\n```\n````\n> said\n> twice\n---\n");
+        assert_eq!(written, "## Plan\n- first\n  - [ ] sub\n\n  a note\n1. numbered\n   - under\n````md\n```\ninner\n```\n````\n> said\n> twice\n---\n");
         // And what was written reads back as the same tree.
         let again = Document::parse(&written);
         assert_eq!(

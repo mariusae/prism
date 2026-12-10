@@ -670,7 +670,8 @@ impl Session {
         let body_row = plain_item && bullet == '-';
         match typed {
             "-" | "*" if !plain_item || body_row => item(Marker::Bullet('*'), None),
-            "+" => item(Marker::Bullet('+'), Some(Task::Open)),
+            // One kind of to-do: `+`, as Reflect wrote them, makes the same box as `[ ]`.
+            "+" => item(Marker::Bullet(if bullet == '+' { '-' } else { bullet }), Some(Task::Open)),
             "[]" | "[ ]" | "-[]" => item(Marker::Bullet(bullet), Some(Task::Open)),
             "[x]" | "[X]" => item(Marker::Bullet(bullet), Some(Task::Done('x'))),
             ">" => Some(BlockKind::Quote),
@@ -2072,9 +2073,10 @@ fn turned(kind: &BlockKind, command: &Command) -> Option<BlockKind> {
             Some(Task::Open) => item(marker.unwrap_or(Marker::Bullet('-')), Some(Task::Done('x'))),
             Some(Task::Done(_)) => item(Marker::Bullet(dash), None),
         },
-        Command::ToggleTask => match (bullet, task) {
-            (Some('+'), Some(_)) => item(Marker::Bullet('-'), None),
-            _ => item(Marker::Bullet('+'), Some(Task::Open)),
+        // A box on, or off: the same box as the checklist's.
+        Command::ToggleTask => match task {
+            Some(_) => item(Marker::Bullet(dash), None),
+            None => item(Marker::Bullet(dash), Some(Task::Open)),
         },
         Command::ToggleCheckbox => match task {
             Some(Task::Open) => item(marker?, Some(Task::Done('x'))),
@@ -2726,7 +2728,7 @@ mod tests {
         assert_eq!(typed("plain\n", ">"), "> plain\n");
         assert_eq!(typed("plain\n", "1."), "1. plain\n");
         assert_eq!(typed("- item\n", "[]"), "- [ ] item\n");
-        assert_eq!(typed("- item\n", "+"), "+ [ ] item\n");
+        assert_eq!(typed("- item\n", "+"), "- [ ] item\n");
         assert_eq!(typed("- item\n", "[x]"), "- [x] item\n");
         // In a row that is already something, and inside a line, it is only typed.
         assert_eq!(typed("## Title\n", "-"), "## - Title\n");
@@ -2745,9 +2747,12 @@ mod tests {
         session.perform(0..0, Command::CycleChecklist).unwrap();
         assert_eq!(session.markdown(), "- plain\n- item\n");
         session.perform(0..0, Command::ToggleTask).unwrap();
-        assert_eq!(session.markdown(), "+ [ ] plain\n- item\n");
+        assert_eq!(session.markdown(), "- [ ] plain\n- item\n");
         session.perform(0..0, Command::ToggleCheckbox).unwrap();
-        assert_eq!(session.markdown(), "+ [x] plain\n- item\n");
+        assert_eq!(session.markdown(), "- [x] plain\n- item\n");
+        session.perform(0..0, Command::ToggleTask).unwrap();
+        assert_eq!(session.markdown(), "- plain\n- item\n", "a box off again, done or not");
+        session.perform(0..0, Command::ToggleTask).unwrap();
         // Both rows at once.
         session.perform(0..session.text().len(), Command::Heading(2)).unwrap();
         assert_eq!(session.markdown(), "## plain\n## item\n");

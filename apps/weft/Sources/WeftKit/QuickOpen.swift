@@ -418,11 +418,9 @@ struct QuickOpen: View {
         return found
     }
 
-    /// `is:task`: what is to do — notes that are to-dos, then the open boxes in notes.
+    /// `is:task`: what is to do — the open boxes in notes.
     private func tasks() -> [Section] {
         var found: [Section] = []
-        let pages = query("is: task\nsort: -modified").filter { ((try? store.engine.fields(path: $0.path)) ?? []).contains { $0.key == "task" && $0.values.first == "todo" } }
-        if !pages.isEmpty { found.append(Section(id: "todo", title: "To-Do Notes", rows: pages.map { page($0, detail: "To do") })) }
         let tasks = (try? store.engine.openTasks()) ?? []
         let rows = tasks.prefix(60).enumerated().map { index, task in
             Row(id: "task:\(index)", symbol: "circle", name: inlinePlainText(text: task.text), detail: Self.pageName(task.path), path: task.path) { store in
