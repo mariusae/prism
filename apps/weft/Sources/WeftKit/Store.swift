@@ -67,7 +67,45 @@ public final class GraphStore {
     public var currentRiver = 0 {
         didSet {
             if oldValue != currentRiver, rivers.indices.contains(oldValue) { remember(place(in: rivers[oldValue])) }
+            if oldValue != currentRiver, !tidying { tidyUnsaved(leaving: rivers.indices.contains(oldValue) ? rivers[oldValue].id : nil) }
         }
+    }
+
+    /// How many rivers not saved are kept: the most recently shown.
+    public static let unsavedKept = 3
+    /// The rivers in the order they were last shown, the latest last.
+    @ObservationIgnored private var shownOrder: [UUID] = []
+    @ObservationIgnored private var tidying = false
+
+    /// Rivers not saved are only passing through, and go on their own:
+    /// one left with nothing in it at once, and past the few most recently
+    /// shown, the rest. Nothing is lost that was kept — a saved river is
+    /// only put away, to be opened again from its file.
+    private func tidyUnsaved(leaving left: UUID?) {
+        guard rivers.indices.contains(currentRiver) else { return }
+        tidying = true
+        defer { tidying = false }
+        let shown = rivers[currentRiver].id
+        shownOrder.removeAll { $0 == shown }
+        shownOrder.append(shown)
+        let saved = Set(savedRivers.map(\.name))
+        func passing(_ river: River) -> Bool { river.name.map { !saved.contains($0) } ?? true }
+        func remove(_ id: UUID) {
+            guard let index = rivers.firstIndex(where: { $0.id == id }), id != shown else { return }
+            rivers.remove(at: index)
+            if index < currentRiver { currentRiver -= 1 }
+            shownOrder.removeAll { $0 == id }
+        }
+        if let left, let river = rivers.first(where: { $0.id == left }), passing(river), river.all.isEmpty, river.query == nil, !river.isStyled {
+            remove(left)
+        }
+        let unsaved = rivers.filter(passing).map(\.id)
+        if unsaved.count > Self.unsavedKept {
+            // The least recently shown first; one never shown here, before any that was.
+            let byAge = unsaved.sorted { (shownOrder.firstIndex(of: $0) ?? -1) < (shownOrder.firstIndex(of: $1) ?? -1) }
+            for id in byAge.prefix(unsaved.count - Self.unsavedKept) { remove(id) }
+        }
+        rememberRivers()
     }
 
     // MARK: - Where the reader has been

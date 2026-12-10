@@ -23,4 +23,36 @@ final class SidebarTests: XCTestCase {
         defer { again.close() }
         XCTAssertEqual(again.savedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
     }
+
+    /// Rivers not saved pass through: one left empty goes at once, and only the last few shown are kept.
+    func testRiversNotSavedGoOnTheirOwn() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weft-passing-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("notes"), withIntermediateDirectories: true)
+        for name in ["one", "two", "three", "four"] {
+            try "# \(name.capitalized)\n\n- words\n".write(to: folder.appendingPathComponent("notes/\(name).md"), atomically: true, encoding: .utf8)
+        }
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("rivers"), withIntermediateDirectories: true)
+        try "".write(to: folder.appendingPathComponent("rivers/Work.md"), atomically: true, encoding: .utf8)
+        let store = try GraphStore(root: folder)
+        defer { store.close(); try? FileManager.default.removeItem(at: folder) }
+
+        // Made, and left with nothing in it: gone.
+        store.openSaved("Work")
+        store.newRiver()
+        let empty = store.river.id
+        store.openSaved("Work")
+        XCTAssertFalse(store.rivers.contains { $0.id == empty })
+
+        // Four with a note each: the first shown goes; the saved river stays.
+        var made: [UUID] = []
+        for name in ["One", "Two", "Three", "Four"] {
+            store.newRiver()
+            store.open(name: name)
+            made.append(store.river.id)
+        }
+        store.openSaved("Work")
+        XCTAssertEqual(store.unsavedRivers.map(\.id), Array(made.suffix(3)))
+        XCTAssertEqual(store.river.name, "Work")
+        XCTAssertTrue(store.rivers.contains { $0.name == "Work" })
+    }
 }

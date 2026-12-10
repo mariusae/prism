@@ -5,16 +5,31 @@ import PrismEmblem
 import SwiftUI
 import UIKit
 
-/// The start page — the phone's sidebar and ⌘K at once. With nothing
-/// typed: Today, Inbox and Pinned, then the rivers in the order
+/// The Rivers page — the phone's sidebar and ⌘K at once, under the
+/// river: it slides away to show it. With nothing typed: Today, Inbox
+/// and Pinned, then the rivers not saved, then the rivers in the order
 /// they are dragged into on the Mac, then what was written last. At its
 /// foot, where the thumb is, the field that finds a note or names a new
-/// one; `#tag` lists a tag's notes, `is:task` what is to do.
+/// one; `#tag` lists a tag's notes, `is:task` what is to do. Over the
+/// river instead, the keyboard up, when a note is to be found or added.
 struct StartPage: View {
     let store: GraphStore
     let mode: PhoneState.Start
     let state: PhoneState
+    /// Under the river, as the list of rivers; not laid over it.
+    var embedded = false
     @Environment(\.dismiss) private var dismiss
+
+    /// Back to the river: slid back over this page, or this page put away.
+    private func done() {
+        if embedded {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            typed = ""
+            withAnimation(.snappy(duration: 0.3)) { state.showsRivers = false }
+        } else {
+            dismiss()
+        }
+    }
     /// What the page opens with typed — "is:task", from the to-dos widget.
     static let seedKey = "WeftStartSeed"
     @State private var typed = ""
@@ -71,7 +86,8 @@ struct StartPage: View {
             .padding(.horizontal, 16)
             .frame(height: 48)
             .glassEffect(.regular.interactive(), in: .capsule)
-            Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48) }
+            Button { done() } label: { Image(systemName: embedded ? "chevron.forward" : "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48) }
+                .accessibilityLabel(embedded ? "Back to \(store.title(of: store.river))" : "Close")
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle)
                 .foregroundStyle(Color.inkAccent)
@@ -82,18 +98,23 @@ struct StartPage: View {
 
     // MARK: Looking around
 
-    private static let first = [GraphStore.inboxRiver, GraphStore.pinnedRiver]
-
     @ViewBuilder private var home: some View {
         listRow("Today", Emblem(symbol: "sun.max")) { open(name: Days.name(Date())) }
-        ForEach(Self.first, id: \.self) { name in
+        ForEach(GraphStore.firstRivers, id: \.self) { name in
             if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
         }
-        let others = store.savedRivers.filter { !Self.first.contains($0.name) }
+        if !store.unsavedRivers.isEmpty {
+            heading("Open")
+            ForEach(store.unsavedRivers) { river in openRow(river) }
+        }
         heading("Rivers")
-        ForEach(others) { saved in riverRow(saved) }
+        ForEach(store.otherSavedRivers) { saved in riverRow(saved) }
+        listRow("New River", Emblem(symbol: "plus"), quiet: true) {
+            store.newRiver()
+            done()
+        }
         listRow("New Query River", Emblem(symbol: "line.3.horizontal.decrease.circle"), quiet: true) {
-            dismiss()
+            done()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.queryAsk = .new }
         }
         if !pages.isEmpty {
@@ -110,23 +131,41 @@ struct StartPage: View {
     private func riverRow(_ saved: SavedRiverInfo) -> some View {
         let symbol = saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
         let emblem = saved.icon == nil && symbol != nil ? Emblem(symbol: symbol!) : saved.emblem
-        return listRow(saved.name, emblem, detail: saved.cards > 0 ? "\(saved.cards)" : nil, isShown: store.river.name == saved.name) {
+        return listRow(saved.name, emblem, detail: saved.cards > 0 ? "\(saved.cards)" : nil, isShown: store.shownPlace == .saved(saved.name)) {
             store.openSaved(saved.name)
-            dismiss()
+            done()
         }
         .contextMenu {
-            Button("Open", systemImage: "arrow.up.forward.square") { store.openSaved(saved.name); dismiss() }
+            Button("Open", systemImage: "arrow.up.forward.square") { store.openSaved(saved.name); done() }
             Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = "[[rivers/\(saved.name)]]" }
             Button("Delete River", systemImage: "trash", role: .destructive) { store.deleteSaved(saved.name) }
         }
     }
 
-    private func listRow(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool = false, quiet: Bool = false, action: @escaping () -> Void) -> some View {
+    /// A river not saved: in italics, as a thing in passing is; saved by naming it.
+    private func openRow(_ river: River) -> some View {
+        listRow(store.title(of: river), river.emblem, isShown: store.shownPlace == .open(river.id), italic: true) {
+            store.show(.open(river.id))
+            done()
+        }
+        .contextMenu {
+            Button("Name and Save…", systemImage: "square.and.arrow.down") {
+                store.show(.open(river.id))
+                state.name = ""
+                state.naming = river
+            }
+            Button("Close River", systemImage: "xmark", role: .destructive) {
+                if let index = store.rivers.firstIndex(where: { $0.id == river.id }) { withAnimation(.snappy(duration: 0.25)) { store.closeRiver(at: index) } }
+            }
+        }
+    }
+
+    private func listRow(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool = false, quiet: Bool = false, italic: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 EmblemView(emblem, size: 26, quiet: isShown ? Color.inkAccent : Color.inkSecondary).frame(width: 28)
-                Text(title).font(.system(size: 17, weight: isShown ? .semibold : .regular)).lineLimit(1)
-                    .foregroundStyle(quiet ? Color.inkSecondary : Color.inkText)
+                Text(title).font(.system(size: 17, weight: isShown ? .semibold : .regular)).italic(italic).lineLimit(1)
+                    .foregroundStyle(quiet || (italic && !isShown) ? Color.inkSecondary : Color.inkText)
                 Spacer(minLength: 8)
                 if let detail { Text(detail).font(.system(size: 15)).monospacedDigit().foregroundStyle(Color.inkSecondary) }
             }
@@ -214,7 +253,7 @@ struct StartPage: View {
         if !store.leadsSomewhere(asked) {
             Button {
                 withAnimation(.snappy(duration: 0.28)) { _ = store.newPage(title: asked) }
-                dismiss()
+                done()
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.inkAccent).frame(width: 28)
@@ -266,117 +305,19 @@ struct StartPage: View {
         if let when = store.spoken(asked) { return open(name: when.name) }
         if let first = names.first { return open(path: first.path, title: first.title) }
         withAnimation(.snappy(duration: 0.28)) { store.open(name: asked, after: store.river.selected) }
-        dismiss()
+        done()
     }
 
     /// Goes to the page a name leads to: a day's, a week's.
     private func open(name: String) {
         withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) }
-        dismiss()
+        done()
     }
 
     private func open(path: String, title: String?) {
         let title = title ?? ((try? store.engine.page(path: path)) ?? nil)?.title ?? path
         withAnimation(.snappy(duration: 0.28)) { store.show(path: path, title: title, after: store.river.selected) }
-        dismiss()
-    }
-}
-
-/// Every river open, as Safari shows its tabs: a tile each, with its first cards.
-struct RiverOverview: View {
-    let store: GraphStore
-    let state: PhoneState
-    @Environment(\.dismiss) private var dismiss
-    /// The river held and carried, while it is.
-    @State private var carried: River.ID?
-
-    var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-                ForEach(Array(store.rivers.enumerated()), id: \.element.id) { index, river in
-                    let current = index == store.currentRiver
-                    Button {
-                        store.currentRiver = index
-                        dismiss()
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 6) {
-                                let emblem = Emblem(title: store.title(of: river), icon: river.icon, color: river.color, letter: false)
-                                if emblem.isShown { EmblemView(emblem, size: 15, style: .plain, quiet: Color.inkSecondary) }
-                                Text(store.title(of: river)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                Spacer(minLength: 24)
-                            }
-                            ForEach(river.all.prefix(5)) { card in
-                                Text(store.label(path: card.path, title: card.title)).font(.caption).foregroundStyle(Color.inkSecondary).lineLimit(1)
-                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.inkCard))
-                            }
-                            if river.all.count > 5 { Text("and \(river.all.count - 5) more").font(.caption2).foregroundStyle(Color.inkFaint).padding(.leading, 8) }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(12)
-                        .frame(height: 190, alignment: .top)
-                        .frame(maxWidth: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.inkPaper))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(current ? Color.inkAccent : Color.inkRule, lineWidth: current ? 2.5 : 1))
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(carried == river.id ? 0.4 : 1)
-                    // Held and carried, as Safari's tabs are: the others make room as it passes over them.
-                    .onDrag {
-                        carried = river.id
-                        return NSItemProvider(object: river.id.uuidString as NSString)
-                    } preview: {
-                        Text(store.title(of: river)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            .padding(.horizontal, 14).padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.inkPaper))
-                    }
-                    .onDrop(of: [.text], delegate: RiverCarry(target: river.id, store: store, carried: $carried))
-                    .overlay(alignment: .topTrailing) {
-                        if store.rivers.count > 1 {
-                            Button { withAnimation(.snappy(duration: 0.25)) { store.closeRiver(at: index) } } label: {
-                                Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.inkSecondary)
-                                    .frame(width: 28, height: 28).background(Circle().fill(Color.inkHover))
-                                    // A finger's width to press, all of it: not only the mark.
-                                    .frame(width: 52, height: 52).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            .padding(14)
-            .animation(.snappy(duration: 0.22), value: store.rivers.map(\.id))
-        }
-        // Let go of anywhere — over no tile — the river is no longer carried.
-        .onDrop(of: [.text], isTargeted: nil) { _ in
-            carried = nil
-            store.rememberRivers()
-            return false
-        }
-        .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 8) {
-                Button {
-                    store.newRiver()
-                    dismiss()
-                } label: { Image(systemName: "plus").font(.system(size: 20, weight: .medium)).frame(width: 48, height: 48) }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                Text("\(store.rivers.count) \(store.rivers.count == 1 ? "River" : "Rivers")").font(.callout.weight(.semibold)).foregroundStyle(Color.inkText)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .glassEffect(.regular, in: .capsule)
-                Button { dismiss() } label: { Image(systemName: "checkmark").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48) }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(Color.inkAccent).interactive(), in: .circle)
-                    .foregroundStyle(.white)
-            }
-            .foregroundStyle(Color.inkAccent)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 6)
-        }
-        .background(Color.inkPage.ignoresSafeArea())
-        .foregroundStyle(Color.inkText)
+        done()
     }
 }
 

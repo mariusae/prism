@@ -1,0 +1,52 @@
+import Foundation
+
+/// A place in the sidebar: a river open and not saved, or one saved.
+enum SidebarPlace: Hashable {
+    case open(UUID)
+    case saved(String)
+}
+
+extension GraphStore {
+    static let firstRivers = [inboxRiver, pinnedRiver]
+
+    /// The rivers saved, other than Inbox and Pinned, in the sidebar's order.
+    var otherSavedRivers: [SavedRiverInfo] { savedRivers.filter { !Self.firstRivers.contains($0.name) } }
+
+    /// The rivers open that are not saved: made with ⌘T, or a note's, or a query's.
+    var unsavedRivers: [River] {
+        let saved = Set(savedRivers.map(\.name))
+        return rivers.filter { $0.name.map { !saved.contains($0) } ?? true }
+    }
+
+    /// The rivers saved, as ⌘1 to ⌘9 choose them: Inbox, Pinned, then the rest in order.
+    var numberedRivers: [String] {
+        Self.firstRivers.filter { name in savedRivers.contains { $0.name == name } } + otherSavedRivers.map(\.name)
+    }
+
+    /// Every place in the sidebar, top to bottom: what ⇧⌘[ and ⇧⌘] step through.
+    var sidebarPlaces: [SidebarPlace] {
+        let first = Self.firstRivers.filter { name in savedRivers.contains { $0.name == name } }
+        return first.map { .saved($0) } + unsavedRivers.map { .open($0.id) } + otherSavedRivers.map { .saved($0.name) }
+    }
+
+    /// The place in the sidebar the river shown is.
+    var shownPlace: SidebarPlace? {
+        if let name = river.name, savedRivers.contains(where: { $0.name == name }) { return .saved(name) }
+        return .open(river.id)
+    }
+
+    func show(_ place: SidebarPlace) {
+        switch place {
+        case .open(let id): if let index = rivers.firstIndex(where: { $0.id == id }) { currentRiver = index }
+        case .saved(let name): openSaved(name)
+        }
+    }
+
+    /// The place `by` steps along the sidebar from the one shown, round from the end to the start.
+    func step(by: Int) {
+        let places = sidebarPlaces
+        guard !places.isEmpty else { return }
+        let at = shownPlace.flatMap { places.firstIndex(of: $0) } ?? 0
+        show(places[(at + by + places.count) % places.count])
+    }
+}

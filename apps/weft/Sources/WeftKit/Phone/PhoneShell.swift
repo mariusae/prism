@@ -25,14 +25,15 @@ final class PhoneState {
     }
 
     var start: Start?
-    var showsOverview = false
+    /// Whether the river has slid away to show the Rivers page under it.
+    var showsRivers = false
     /// Whether the river shown is seen whole: its cards as tiles.
     var showsCards = false
     var showsSettings = false
     /// The bar drawn small, while the river is read down.
     var tucked = false
     var keyboardUp = false
-    /// How far the river has been dragged aside, on its way to the next.
+    /// How far the river has been dragged aside, to show the Rivers page under it.
     var swipe: CGFloat = 0
     /// The river being named.
     var naming: River?
@@ -48,8 +49,9 @@ final class PhoneState {
     @ObservationIgnored var edgeTurn: Task<Void, Never>?
 }
 
-/// Weft on the phone: one river at a time, the next a swipe of the bar
-/// away, and everything else reached from the one glass bar at the foot.
+/// Weft on the phone: one river at a time, over the list of them all —
+/// slid aside from the left edge, as Mail's mailboxes are, to choose
+/// another — and everything else reached from the one glass bar at the foot.
 struct PhoneShell: View {
     let store: GraphStore
     @Environment(\.scenePhase) private var scenePhase
@@ -99,25 +101,21 @@ struct PhoneShell: View {
         GeometryReader { room in
             let width = room.size.width
             ZStack {
-                (Color.inkPage).overlay(Color.black.opacity(0.08)).ignoresSafeArea()
-                // The river shown — and, while it is dragged aside, those beside it.
-                ForEach(shown, id: \.river.id) { place, river in
-                    RiverColumn(store: store, river: river, state: state, isCurrent: place == 0)
+                (Color.inkPage).ignoresSafeArea()
+                // Under the river: every river, to choose one — shown as the river slides away.
+                if state.showsRivers || state.swipe > 0 {
+                    StartPage(store: store, mode: .browse, state: state, embedded: true)
                         .frame(width: width)
-                        .background(Color.inkPage)
-                        .offset(x: CGFloat(place) * (width + 14) + state.swipe)
-                        .zIndex(place == 0 ? 1 : 0)
+                        .offset(x: state.showsRivers ? 0 : -width * 0.25 + state.swipe / 4)
+                        .overlay(Color.black.opacity(state.showsRivers ? 0 : 0.08 * (1 - min(state.swipe / width, 1))).allowsHitTesting(false))
                 }
-                // Past the last river: a new one, waiting.
-                if state.swipe < 0, store.currentRiver == store.rivers.count - 1 {
-                    VStack(spacing: 10) {
-                        Image(systemName: "plus.square.on.square").font(.system(size: 34))
-                        Text("New River").font(.headline)
-                    }
-                    .foregroundStyle(Color.inkSecondary)
+                RiverColumn(store: store, river: store.river, state: state, isCurrent: true)
+                    .id(store.river.id)
                     .frame(width: width)
-                    .offset(x: width + 14 + state.swipe)
-                }
+                    .background(Color.inkPage)
+                    .shadow(color: .black.opacity(state.showsRivers || state.swipe > 0 ? 0.12 : 0), radius: 12)
+                    .offset(x: (state.showsRivers ? width + 14 : 0) + state.swipe)
+                    .allowsHitTesting(!state.showsRivers)
             }
             // A card carried anywhere over the river shown: one place for all of it, whichever river that is.
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { state.carry.origin = $0 }
@@ -126,32 +124,16 @@ struct PhoneShell: View {
             #endif
             .coordinateSpace(.named(PhoneCardMove.room))
             .onDrop(of: [PhoneCardMove.type], delegate: PhoneCardMove(store: store, carry: state.carry))
-            // In from the left edge, as anywhere on the phone: back to where the reader was.
+            // In from the left edge, as anywhere on the phone: the river slides away, and every river is under it.
             .overlay(alignment: .leading) {
-                if store.canGoBack {
-                    Color.clear.frame(width: 16).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
-                            guard drag.translation.width > 70, abs(drag.translation.width) > abs(drag.translation.height) * 1.5 else { return }
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.snappy(duration: 0.28)) { store.goBack() }
-                        })
+                if !state.showsRivers {
+                    Color.clear.frame(width: 18).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+                            .onChanged { drag in state.swipe = max(drag.translation.width, 0) }
+                            .onEnded { drag in PhoneShell.slide(state, drag: drag, width: width) })
                         .ignoresSafeArea(edges: .vertical)
                 }
             }
-            // A card carried to either edge, and held there: the river turns to the next, to be let go of in.
-            .overlay {
-                if state.carry.moving {
-                    // Both, all the while it is carried, with a river beyond or none: one taken away
-                    // from under the finger leaves the carry told of nothing more, wherever it goes.
-                    HStack(spacing: 0) {
-                        CarryEdge(store: store, state: state, step: -1, width: width)
-                        Spacer(minLength: 0)
-                        CarryEdge(store: store, state: state, step: 1, width: width)
-                    }
-                    .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.2), value: state.carry.moving)
             // A carry the app was never told the end of — let go of off the app — is given up after a while.
             .task(id: state.carry.held?.id) {
                 while state.carry.held != nil, !Task.isCancelled {
@@ -177,7 +159,6 @@ struct PhoneShell: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in state.keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in state.keyboardUp = false }
         .fullScreenCover(item: $state.start) { mode in StartPage(store: store, mode: mode, state: state) }
-        .fullScreenCover(isPresented: $state.showsOverview) { RiverOverview(store: store, state: state) }
         .fullScreenCover(isPresented: $state.showsCards) { CardsOverview(store: store, river: store.river, isShown: $state.showsCards) }
         // Pinched together, the river is seen whole.
         .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.75, !store.river.all.isEmpty { state.showsCards = true } })
@@ -231,14 +212,14 @@ struct PhoneShell: View {
         case .toDos:
             // The tasks, over the river.
             UserDefaults.standard.set("is:task", forKey: StartPage.seedKey)
-            state.start = .browse
+            withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true }
         case .dictate:
             // Out of any card being written, and anything over the river: the bar, and its +, up.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             store.river.writing = nil
             state.start = nil
             state.showsCards = false
-            state.showsOverview = false
+            state.showsRivers = false
             state.tucked = false
             state.listensUntilTapped = true
             // A moment for what was over the river to go, and the keyboard with it: then listening.
@@ -249,102 +230,17 @@ struct PhoneShell: View {
         }
     }
 
-    /// The rivers on screen, each with its place: 0 the one shown, ±1 its neighbours while it is dragged.
-    private var shown: [(place: Int, river: River)] {
-        let current = min(max(store.currentRiver, 0), store.rivers.count - 1)
-        var all = [(0, store.rivers[current])]
-        if state.swipe > 0, current > 0 { all.append((-1, store.rivers[current - 1])) }
-        if state.swipe < 0, current + 1 < store.rivers.count { all.append((1, store.rivers[current + 1])) }
-        return all
-    }
-}
-
-/// Either edge of the screen, while a card is carried: held over, the
-/// river turns to the one beside it, and on, every moment it is held
-/// there. Let go of over it, the card is put at the head of the river shown.
-private struct CarryEdge: View {
-    let store: GraphStore
-    let state: PhoneState
-    let step: Int
-    let width: CGFloat
-    @State private var isOver = false
-
-    var body: some View {
-        let next = store.currentRiver + step
-        let beyond = store.rivers.indices.contains(next)
-        ZStack {
-            LinearGradient(colors: [Color.inkAccent.opacity(isOver ? 0.28 : 0.12), .clear], startPoint: step < 0 ? .leading : .trailing, endPoint: step < 0 ? .trailing : .leading)
-            VStack(spacing: 6) {
-                Image(systemName: step < 0 ? "chevron.left" : "chevron.right").font(.system(size: 15, weight: .semibold))
-                if store.rivers.indices.contains(next) {
-                    Text(store.title(of: store.rivers[next])).font(.caption2.weight(.semibold)).lineLimit(1).fixedSize()
-                        .rotationEffect(.degrees(step < 0 ? -90 : 90))
-                        .frame(width: 14, height: 120)
-                }
-            }
-            .foregroundStyle(Color.inkAccent)
-            .padding(step < 0 ? .leading : .trailing, 4)
-            .frame(maxWidth: .infinity, alignment: step < 0 ? .leading : .trailing)
-        }
-        // No river beyond: nothing shown, but still there to be carried over.
-        .opacity(beyond ? 1 : 0)
-        .frame(width: 34)
-        .contentShape(Rectangle())
-        .ignoresSafeArea(edges: .vertical)
-        .onDrop(of: [PhoneCardMove.type], delegate: Delegate(edge: self, isOver: $isOver))
-    }
-
-    /// Turns the river a step, as the bar swiped does — but at once, not
-    /// sliding in: the card is held still over the edge, and the river under it is the next.
-    @MainActor
-    fileprivate func turn() {
-        let to = store.currentRiver + step
-        guard store.rivers.indices.contains(to) else { return }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        store.currentRiver = to
-        // At once: what slides in while a card is held is not drawn until it is let go of.
-        state.swipe = 0
-    }
-
-    private struct Delegate: DropDelegate {
-        let edge: CarryEdge
-        @Binding var isOver: Bool
-
-        func dropEntered(info: DropInfo) {
-            _ = edge.state.carry.current(info)
-            isOver = true
-            edge.state.edgeTurn?.cancel()
-            edge.state.edgeTurn = Task { @MainActor in
-                // Held there a moment: turned; held on, turned again.
-                try? await Task.sleep(for: .seconds(0.55))
-                while !Task.isCancelled {
-                    edge.turn()
-                    try? await Task.sleep(for: .seconds(0.9))
-                }
-            }
-        }
-
-        func dropUpdated(info: DropInfo) -> DropProposal? {
-            _ = edge.state.carry.current(info)
-            return DropProposal(operation: .move)
-        }
-
-        func dropExited(info: DropInfo) {
-            isOver = false
-            edge.state.edgeTurn?.cancel()
-        }
-
-        func performDrop(info: DropInfo) -> Bool {
-            isOver = false
-            edge.state.edgeTurn?.cancel()
-            let carry = edge.state.carry
-            if let held = carry.current(info), held.river !== edge.store.river { _ = edge.store.bring(held.id, from: held.river, to: edge.store.river) }
-            carry.end()
-            edge.store.rememberRivers()
-            return true
+    /// The river let go of, dragged aside: past a third of the way, or thrown, it goes, and the rivers are shown; else it comes back.
+    static func slide(_ state: PhoneState, drag: DragGesture.Value, width: CGFloat) {
+        let past = drag.translation.width > width * 0.33 || drag.predictedEndTranslation.width > width * 0.6
+        if past { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        withAnimation(.interpolatingSpring(stiffness: 260, damping: 30)) {
+            state.swipe = 0
+            if past { state.showsRivers = true }
         }
     }
 }
+
 
 private struct RiverWidthKey: EnvironmentKey { static let defaultValue: CGFloat = 390 }
 private struct RiverHeightKey: EnvironmentKey { static let defaultValue: CGFloat = 700 }
@@ -616,9 +512,8 @@ struct PhoneBar: View {
 
     /// Down the right edge, under the clock, as Claude's app stands its
     /// rail: back and ⋯ apart, at the top; then one pill of where to go —
-    /// find (and the rivers), today, every river — and a new note, today
-    /// lit while today's card is the one in hand. The river's name stays
-    /// at the foot.
+    /// the rivers (and finding), today — and a new note, today lit while
+    /// today's card is the one in hand, the rivers while they are shown.
     private var column: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 10) {
@@ -626,9 +521,10 @@ struct PhoneBar: View {
                 more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
                 Color.clear.frame(height: 14)
                 VStack(spacing: 2) {
-                    railButton("magnifyingglass", "Find, and the Rivers") { state.start = .find }
+                    railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
+                        withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
+                    }
                     today(inPill: true)
-                    railButton("square.on.square", "All Rivers") { state.showsOverview = true }
                     new(inPill: true)
                 }
                 .padding(4)
@@ -765,7 +661,7 @@ struct PhoneBar: View {
                     .highPriorityGesture(turning) }
                     HStack(spacing: 0) {
                         if !nameOnly { more }
-                        Button { if !wasJumping { state.start = .find } } label: {
+                        Button { if !wasJumping { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } } label: {
                             HStack(spacing: 6) {
                                 let emblem = Emblem(title: store.title(of: river), icon: river.icon, color: river.color, letter: false)
                                 if emblem.isShown { EmblemView(emblem, size: 15, style: .plain, quiet: Color.inkSecondary) }
@@ -884,45 +780,28 @@ struct PhoneBar: View {
             }
     }
 
-    /// The bar dragged: the river follows the finger, and past the middle
-    /// gives way to the next. Dragged up, the rivers are all shown.
+    /// The bar dragged to the right: the river follows the finger, and
+    /// past a third of the way slides away to show every river. Dragged
+    /// up, the same.
     private var turning: some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { drag in
                 // The name is held, and its notes swept over: the river stays where it is.
                 guard !wasJumping else { return }
                 guard abs(drag.translation.width) >= abs(drag.translation.height) else { return }
-                var x = drag.translation.width
-                // Before the first river there is nothing: it gives a little, and no more.
-                if x > 0, store.currentRiver == 0 { x /= 3 }
-                if x < 0, store.currentRiver == store.rivers.count - 1, river.all.isEmpty, river.query == nil { x /= 3 }
-                state.swipe = x
+                // To the left there is nothing: it gives a little, and no more.
+                state.swipe = drag.translation.width > 0 ? drag.translation.width : drag.translation.width / 4
             }
             .onEnded { drag in
                 guard !wasJumping else { return }
                 if drag.translation.height < -24, abs(drag.translation.height) > abs(drag.translation.width) {
-                    state.swipe = 0
-                    state.showsOverview = true
+                    withAnimation(.snappy(duration: 0.3)) {
+                        state.swipe = 0
+                        state.showsRivers = true
+                    }
                     return
                 }
-                let x = drag.translation.width, thrown = drag.predictedEndTranslation.width
-                let step = x < 0 ? 1 : -1
-                let past = abs(x) > width * 0.4 || (abs(thrown) > width * 0.5 && (thrown < 0) == (x < 0))
-                let to = store.currentRiver + step
-                guard past, abs(x) >= abs(drag.translation.height), to >= 0, to < store.rivers.count || !(river.all.isEmpty && river.query == nil) else {
-                    withAnimation(.interpolatingSpring(stiffness: 260, damping: 28)) { state.swipe = 0 }
-                    return
-                }
-                // The next river slides in the rest of the way: it is shown from where the finger left it.
-                let page = width + 14
-                if to >= store.rivers.count { store.newRiver() } else { store.currentRiver = to }
-                if state.carry.moving {
-                    // A card held meanwhile, by another finger: at once — what slides in while it is held is not drawn until it is let go of.
-                    state.swipe = 0
-                } else {
-                    state.swipe = x + CGFloat(step) * page
-                    withAnimation(.interpolatingSpring(stiffness: 260, damping: 30)) { state.swipe = 0 }
-                }
+                PhoneShell.slide(state, drag: drag, width: width)
                 state.tucked = false
             }
     }
@@ -951,7 +830,6 @@ struct PhoneBar: View {
                 }
             }
             if !river.all.isEmpty { Button("Overview", systemImage: "square.grid.2x2") { state.showsCards = true } }
-            if store.rivers.count > 1 { Button("All Rivers", systemImage: "square.on.square") { state.showsOverview = true } }
             Section {
                 Button("Go to Date…", systemImage: "calendar.badge.clock") { showsCalendar = true }
                 // One kind of to-do: a box, - [ ], at the top of today.
@@ -968,11 +846,6 @@ struct PhoneBar: View {
                 Button("Close All Cards", systemImage: "rectangle.stack.badge.minus") { withAnimation(.snappy(duration: 0.28)) { store.closeAll(in: river) } }
             }
             Menu("River", systemImage: "square.stack") {
-                ForEach(Array(store.rivers.enumerated()), id: \.element.id) { index, one in
-                    Button { store.currentRiver = index } label: {
-                        if index == store.currentRiver { Label(store.title(of: one), systemImage: "checkmark") } else { Text(store.title(of: one)) }
-                    }
-                }
                 Section {
                     Button("New River", systemImage: "plus") { store.newRiver() }
                     Button(river.name == nil ? "Save River…" : "Rename River…", systemImage: "square.and.arrow.down") {
@@ -982,14 +855,18 @@ struct PhoneBar: View {
                     if let name = river.name {
                         Button("Copy Link to River", systemImage: "link") { UIPasteboard.general.string = "[[rivers/\(name)]]" }
                     }
-                    Button("Saved Rivers…", systemImage: "tray.full") { state.start = .browse }
+                    Button("All Rivers", systemImage: "sidebar.left") { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } }
                 }
                 Section {
                     Button("New Query River…", systemImage: "line.3.horizontal.decrease.circle") { store.queryAsk = .new }
                     Button(river.query == nil ? "Fill from Query…" : "Edit River Query…", systemImage: "slider.horizontal.3") { store.queryAsk = .edit(river) }
                 }
-                if store.rivers.count > 1 {
-                    Button("Close River", systemImage: "xmark", role: .destructive) { store.closeRiver(at: store.currentRiver) }
+                // Only a river not saved is closed: a saved one is simply left for another.
+                if store.unsavedRivers.contains(where: { $0.id == river.id }) {
+                    Button("Close River", systemImage: "xmark", role: .destructive) {
+                        store.closeRiver(at: store.currentRiver)
+                        withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true }
+                    }
                 }
             }
             Section {
