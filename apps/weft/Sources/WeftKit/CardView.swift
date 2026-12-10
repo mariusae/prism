@@ -589,6 +589,7 @@ struct CardView: View {
     /// The pages that link here: one line of quiet text, each name a way there.
     private var mentions: some View {
         row {
+            VStack(alignment: .leading, spacing: 0) {
             MentionLine(titles: backlinks.map(\.title), label: isDay ? "On this day" : "Linked from", icons: backlinks.map { store.mentionIcon(path: $0.path) }, open: { openMention(backlinks[$0]) }, openAll: {
                 withAnimation(.snappy(duration: 0.24)) { store.openMentions(of: card.path) }
             }, preview: { index in
@@ -596,8 +597,15 @@ struct CardView: View {
                 let source = backlinks[index]
                 guard GraphStore.riverName(source.path) == nil else { return nil }
                 return AnyView(LinkCard(store: store, link: .page(Prism.linkName(path: source.path) ?? source.title), mentioning: card.path))
-            })
+            }, unfolded: MentionFolds.shared.isUnfolded(card.path),
+            onUnfold: { withAnimation(.snappy(duration: 0.22)) { MentionFolds.shared.toggle(card.path) } })
             .padding(.top, tags.isEmpty && draft.related.isEmpty ? 4 : 0)
+            if MentionFolds.shared.isUnfolded(card.path) {
+                LinkedExcerpts(store: store, target: card.path,
+                               sources: backlinks.map { LinkedExcerpts.Source(path: $0.path, title: $0.title, emblem: $0.emblem) },
+                               open: { openMention(backlinks[$0]) }, follow: { follow($0) })
+            }
+            }
         }
     }
 

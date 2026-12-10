@@ -21,6 +21,9 @@ struct MentionLine: View {
     /// What a name shows of its note — under the pointer a moment, on the
     /// Mac; held, on the phone — as a link does: where it speaks of this one.
     var preview: ((Int) -> AnyView?)?
+    /// Whether the excerpts are shown under the line; nil where they cannot be.
+    var unfolded: Bool? = nil
+    var onUnfold: () -> Void = {}
     @State private var width: CGFloat = 320
     #if os(macOS)
     @State private var hover = MentionHover()
@@ -58,9 +61,26 @@ struct MentionLine: View {
     var body: some View {
         let shown = min(fitting(), titles.count)
         HStack(spacing: 0) {
+            if let unfolded {
+                Button { onUnfold() } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: Self.size * 0.7, weight: .bold))
+                        .rotationEffect(.degrees(unfolded ? 90 : 0))
+                        .foregroundStyle(Color.inkFaint)
+                        .frame(width: Self.size + 4, height: Self.size + 6)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .help(unfolded ? "Hide Where It Is Linked From" : "Show Where It Is Linked From")
+                #endif
+            }
             Button { openAll() } label: { Text(label + " ").foregroundStyle(Color.inkFaint) }
                 .buttonStyle(.plain)
                 .help("Every Mention, as a River")
+            if unfolded == true {
+                Text("\(titles.count)").foregroundStyle(Color.inkFaint).monospacedDigit()
+            } else {
             ForEach(Array(titles.prefix(shown).enumerated()), id: \.offset) { index, title in
                 let name = Button { open(index) } label: {
                     HStack(spacing: 3) {
@@ -104,6 +124,7 @@ struct MentionLine: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 #endif
+            }
             }
             Spacer(minLength: 0)
         }

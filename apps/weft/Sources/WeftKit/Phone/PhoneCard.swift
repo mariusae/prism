@@ -577,6 +577,7 @@ struct PhoneCard: View {
 
     /// The pages that link here: one line of quiet text, each name a way there.
     private var mentions: some View {
+        VStack(alignment: .leading, spacing: 0) {
         MentionLine(titles: backlinks.map(\.title), label: isDay ? "On this day" : "Linked from", icons: backlinks.map { store.mentionIcon(path: $0.path) }, open: { index in
             let source = backlinks[index]
             withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.name, of: card.path, after: card.id, in: river) }
@@ -585,8 +586,18 @@ struct PhoneCard: View {
         }, preview: { index in
             let source = backlinks[index]
             return AnyView(LinkCard(store: store, link: .page(Prism.linkName(path: source.path) ?? source.title), mentioning: card.path).background(Color.inkCard))
-        })
+        }, unfolded: MentionFolds.shared.isUnfolded(card.path),
+        onUnfold: { withAnimation(.snappy(duration: 0.22)) { MentionFolds.shared.toggle(card.path) } })
         .padding(.top, tags.isEmpty && draft.related.isEmpty ? 4 : 0)
+        if MentionFolds.shared.isUnfolded(card.path) {
+            LinkedExcerpts(store: store, target: card.path,
+                           sources: backlinks.map { LinkedExcerpts.Source(path: $0.path, title: $0.title, emblem: $0.emblem) },
+                           open: { index in
+                               let source = backlinks[index]
+                               withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.name, of: card.path, after: card.id, in: river) }
+                           }, follow: { follow($0) })
+        }
+        }
     }
 
 
