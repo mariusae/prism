@@ -330,22 +330,14 @@ final class PhoneFeaturesTests: XCTestCase {
     }
 
     @MainActor
-    func testConvertingMarksAndArchiving() throws {
-        try write("notes/a.md", "---\npinned: 2\nwiki: true\n---\n# A\n\n- a\n")
-        try write("notes/b.md", "---\npinned: 1\ninbox: true\n---\n# B\n\n- b\n")
-        try write("rivers/Inbox.md", "---\nicon: tray\n---\n```query\nis: inbox\n```\n")
+    func testArchiving() throws {
+        try write("notes/a.md", "# A\n\n- a\n")
+        try write("notes/b.md", "# B\n\n- b\n")
+        try write("rivers/Pinned.md", "- [[b]]\n- [[a]]\n")
         let store = try GraphStore(root: folder)
         defer { store.close() }
         store.engine.settle()
-        XCTAssertEqual(store.convertOldMarks(), 2)
-        // Pinned in the marks' order; the Inbox a river held by hand, its look kept.
-        XCTAssertEqual(try store.engine.river(name: "Pinned")?.cards.map(\.title), ["b", "a"])
-        let inbox = try XCTUnwrap(try store.engine.river(name: "Inbox"))
-        XCTAssertNil(inbox.query)
-        XCTAssertEqual(inbox.icon, "tray")
-        XCTAssertEqual(inbox.cards.map(\.title), ["b"])
-        XCTAssertEqual(try store.engine.read(path: "notes/a.md"), "# A\n\n- a\n")
-        XCTAssertTrue(store.isPinned("notes/a.md") && store.isInInbox("notes/b.md") && !store.isInInbox("notes/a.md"))
+        XCTAssertTrue(store.isPinned("notes/a.md"))
         // Archived: in the note; out of what a query finds unless it asks; undone, back.
         store.toggleArchived(path: "notes/a.md", title: "A")
         XCTAssertTrue(try store.engine.read(path: "notes/a.md")?.contains("archived: true") == true)

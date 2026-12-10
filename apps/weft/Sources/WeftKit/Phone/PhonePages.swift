@@ -460,7 +460,6 @@ struct RiverOverview: View {
 /// Settings: how notes are set, who is signed in, and what syncing has been doing.
 struct PhoneSettings: View {
     let store: GraphStore
-    @State private var converting = false
     private let account = Account.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -485,16 +484,6 @@ struct PhoneSettings: View {
                         Text("A").font(.system(size: 22))
                     }
                     Text("Notes are set like this, at \(Int(TextSettings.size)) points.").font(TextSettings.font(TextSettings.size))
-                }
-                Section {
-                    Button("Make Pinned and Inbox Rivers") { converting = true }
-                        .confirmationDialog("Make Pinned and Inbox rivers?", isPresented: $converting, titleVisibility: .visible) {
-                            Button("Make Rivers") { store.convertOldMarks() }
-                        } message: {
-                            Text("Notes marked pinned or inbox in their frontmatter become cards of the saved rivers Pinned and Inbox, and the pinned, inbox and wiki fields are taken out of those notes.")
-                        }
-                } footer: {
-                    Text("Once, for a graph whose notes were marked as Reflect marked them.")
                 }
                 Section("Account") {
                     if account.isSignedIn {

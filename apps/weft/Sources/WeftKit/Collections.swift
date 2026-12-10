@@ -131,45 +131,6 @@ extension GraphStore {
             self.touchCollections()
         }
     }
-
-    // MARK: From the old marks
-
-    /// Notes marked `pinned:` and `inbox:` in their frontmatter, as Reflect
-    /// marked them, made cards of the Pinned and Inbox rivers — pinned in
-    /// the order the marks gave, the inbox newest first — and the marks,
-    /// and `wiki:`, taken out of the notes. Says how many notes it changed.
-    @discardableResult
-    public func convertOldMarks() -> Int {
-        let ask = { (body: String) in (try? self.engine.runQuery(body: body + "\ninclude: archived\nlimit: 100000", this: nil).pages) ?? [] }
-        let pinned = ask("is: pinned\nsort: pinned")
-        let inbox = ask("is: inbox\nsort: -modified")
-        let wiki = ask("is: wiki")
-        // A river of these that found them by their marks — Inbox as `is: inbox` — holds them by hand from now on.
-        for (river, mark) in [(Self.inboxRiver, "inbox"), (Self.pinnedRiver, "pinned")] {
-            guard var saved = (try? engine.river(name: river)) ?? nil, let query = saved.query, query.contains("is: \(mark)") else { continue }
-            saved.query = nil
-            saved.hidden = []
-            saved.opened = []
-            _ = try? engine.saveRiver(name: river, river: saved)
-            if let open = rivers.first(where: { $0.name == river }) { open.query = nil }
-        }
-        for page in pinned { setIn(Self.pinnedRiver, path: page.path, title: page.title, true, atEnd: true) }
-        for page in inbox.reversed() { setIn(Self.inboxRiver, path: page.path, title: page.title, true) }
-        var changed = Set<String>()
-        for page in pinned + inbox + wiki where !changed.contains(page.path) {
-            guard let text = (try? engine.read(path: page.path)) ?? nil else { continue }
-            let editor = NoteEditor.open(source: text)
-            for key in ["pinned", "inbox", "wiki"] { _ = editor.removeField(key: key) }
-            let out = editor.markdown()
-            if out != text, (try? engine.write(path: page.path, content: out)) != nil {
-                changed.insert(page.path)
-                openDraft(path: page.path)?.fileChanged()
-            }
-        }
-        note("marks", "Made \(pinned.count) pinned and \(inbox.count) inbox notes cards of their rivers; \(changed.count) notes rewritten")
-        touchCollections()
-        return changed.count
-    }
 }
 
 /// "Archived", small, beside an archived note's title.
