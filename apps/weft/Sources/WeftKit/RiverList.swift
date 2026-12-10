@@ -1,4 +1,6 @@
 import Foundation
+import CoreTransferable
+import UniformTypeIdentifiers
 
 /// A place in the sidebar: a river open and not saved, or one saved.
 enum SidebarPlace: Hashable {
@@ -49,4 +51,16 @@ extension GraphStore {
         let at = shownPlace.flatMap { places.firstIndex(of: $0) } ?? 0
         show(places[(at + by + places.count) % places.count])
     }
+}
+
+/// A saved river carried by its name, to be put elsewhere in the list.
+public struct RiverName: Codable, Transferable {
+    public let name: String
+    public static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .weftRiver)
+    }
+}
+
+extension UTType {
+    static let weftRiver = UTType(exportedAs: "com.mariusae.weft.river")
 }

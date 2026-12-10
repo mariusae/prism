@@ -15,6 +15,13 @@ final class SidebarTests: XCTestCase {
         let store = try GraphStore(root: folder)
         defer { store.close(); try? FileManager.default.removeItem(at: folder) }
         XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Alpha", "Beta", "Gamma"])
+        // Dragged onto another (the phone), and a step at a time (the menus).
+        store.moveSavedRiver("Gamma", before: "Alpha")
+        XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
+        store.moveSavedRiver("Gamma", by: 1)
+        XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Alpha", "Gamma", "Beta"])
+        store.moveSavedRiver("Alpha", before: nil)
+        XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Gamma", "Beta", "Alpha"])
         store.orderSavedRivers(["Gamma", "Alpha", "Beta"])
         XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
         // Opened again — as another device would — the order is the files'.
@@ -24,7 +31,6 @@ final class SidebarTests: XCTestCase {
         XCTAssertEqual(again.otherSavedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
     }
 
-    /// Rivers not saved pass through: one left empty goes at once, and only the last few shown are kept.
     /// Home is always there, first, and where Weft opens.
     func testHomeIsMadeAndShownFirst() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weft-home-\(UUID().uuidString)")

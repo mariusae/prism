@@ -1185,6 +1185,27 @@ public final class GraphStore {
         refreshSavedRivers()
     }
 
+    /// A river put elsewhere among the rest (not Home, Inbox or Pinned):
+    /// before another, or at the end with none. Kept in the rivers' files,
+    /// so every device has the same order.
+    public func moveSavedRiver(_ name: String, before target: String?) {
+        var names = otherSavedRivers.map(\.name)
+        guard name != target, let from = names.firstIndex(of: name) else { return }
+        names.remove(at: from)
+        if let target, let to = names.firstIndex(of: target) { names.insert(name, at: to) } else { names.append(name) }
+        orderSavedRivers(names)
+    }
+
+    /// A river a step up (-1) or down (+1) among the rest.
+    public func moveSavedRiver(_ name: String, by step: Int) {
+        var names = otherSavedRivers.map(\.name)
+        guard let from = names.firstIndex(of: name) else { return }
+        let to = min(max(from + step, 0), names.count - 1)
+        guard to != from else { return }
+        names.swapAt(from, to)
+        orderSavedRivers(names)
+    }
+
     /// Names a river — which saves it — or, with no name, makes it this
     /// device's own again. The file under its old name goes.
     public func rename(_ river: River, to name: String) {

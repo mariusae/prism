@@ -109,7 +109,7 @@ struct StartPage: View {
             ForEach(store.unsavedRivers) { river in openRow(river) }
         }
         heading("Rivers")
-        ForEach(store.otherSavedRivers) { saved in riverRow(saved) }
+        ForEach(store.otherSavedRivers) { saved in riverRow(saved, movable: true) }
         listRow("New River", Emblem(symbol: "plus"), quiet: true) {
             store.newRiver()
             done()
@@ -129,16 +129,30 @@ struct StartPage: View {
             .padding(.horizontal, 8).padding(.top, 18).padding(.bottom, 2)
     }
 
-    private func riverRow(_ saved: SavedRiverInfo) -> some View {
+    private func riverRow(_ saved: SavedRiverInfo, movable: Bool = false) -> some View {
         let symbol = saved.name == GraphStore.homeRiver ? "house" : saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
         let emblem = saved.icon == nil && symbol != nil ? Emblem(symbol: symbol!) : saved.emblem
         return listRow(saved.name, emblem, detail: saved.cards > 0 ? "\(saved.cards)" : nil, isShown: store.shownPlace == .saved(saved.name)) {
             store.openSaved(saved.name)
             done()
         }
+        // Held and dragged onto another river: put before it, on every device.
+        .draggable(RiverName(name: saved.name)) {
+            Label(saved.name, systemImage: "line.3.horizontal").padding(8).background(.regularMaterial, in: Capsule())
+        }
+        .dropDestination(for: RiverName.self) { dropped, _ in
+            guard movable, let name = dropped.first?.name, name != saved.name else { return false }
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.snappy(duration: 0.25)) { store.moveSavedRiver(name, before: saved.name) }
+            return true
+        }
         .contextMenu {
             Button("Open", systemImage: "arrow.up.forward.square") { store.openSaved(saved.name); done() }
             Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = "[[rivers/\(saved.name)]]" }
+            if movable {
+                Button("Move Up", systemImage: "arrow.up") { withAnimation(.snappy(duration: 0.25)) { store.moveSavedRiver(saved.name, by: -1) } }
+                Button("Move Down", systemImage: "arrow.down") { withAnimation(.snappy(duration: 0.25)) { store.moveSavedRiver(saved.name, by: 1) } }
+            }
             Button("Delete River", systemImage: "trash", role: .destructive) { store.deleteSaved(saved.name) }
         }
     }

@@ -101,6 +101,11 @@ struct Sidebar: View {
                 store.openSaved(saved.name)
                 store.queryAsk = .edit(store.river)
             }
+            if !GraphStore.firstRivers.contains(saved.name) {
+                Divider()
+                Button("Move Up", systemImage: "arrow.up") { withAnimation(.snappy(duration: 0.2)) { store.moveSavedRiver(saved.name, by: -1) } }
+                Button("Move Down", systemImage: "arrow.down") { withAnimation(.snappy(duration: 0.2)) { store.moveSavedRiver(saved.name, by: 1) } }
+            }
             Divider()
             Button("Delete River", systemImage: "trash", role: .destructive) { store.deleteSaved(saved.name) }
         }
