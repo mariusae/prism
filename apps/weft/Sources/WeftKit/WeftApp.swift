@@ -71,7 +71,8 @@ public struct WeftMacApp: App {
                 Button("New Note from Pasteboard") { newFromPasteboard() }.keyboardShortcut("v", modifiers: [.command, .shift])
                 Button("New Tab") { store?.newRiver() }.keyboardShortcut("t")
                 Button("New Query River…") { store?.queryAsk = .new }.keyboardShortcut("t", modifiers: [.command, .option])
-                Button("Quick Open…") { actions.quickOpen += 1 }.keyboardShortcut("o")
+                // ⌘K: find, open, or do anything — and ⌘O, as it was, heard in RiverKeys.
+                Button("Search…") { actions.quickOpen += 1 }.keyboardShortcut("k")
                 Button("Find in River…") { actions.findInRiver += 1 }.keyboardShortcut("a", modifiers: [.command, .shift])
                 // As Bike's: a row of any card in the river, found by what it says, the outline kept in sight.
                 Button("Go to Row…") { actions.goToRow += 1 }.keyboardShortcut("p", modifiers: [.command, .option])
@@ -464,6 +465,11 @@ enum RiverKeys {
         // one chosen — whatever has the keys: heard here, ahead of the
         // window's own Close, which would take the window with it.
         let pressed = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        // ⌘O, as Quick Open was: the same box as ⌘K.
+        if pressed == .command, event.charactersIgnoringModifiers == "o", isRiverWindow(window) {
+            actions.quickOpen += 1
+            return true
+        }
         if pressed == .command, event.charactersIgnoringModifiers == "w", isRiverWindow(window) {
             let river = store.river
             if let card = river.writing ?? river.selected, river.card(card) != nil {

@@ -3,10 +3,12 @@ import Prism
 import PrismEmblem
 import SwiftUI
 
-/// Find a page, or name a new one: the one place everything is gone to
-/// from. With nothing typed it is the graph through a few lenses — what
-/// was written last, what is pinned, what is to do; with something typed,
-/// the pages of that name, the pages saying it, and a new page so named.
+/// ⌘K: find a page, or name a new one — the one place everything is gone
+/// to from, and every command done from. With nothing typed: today, what
+/// is pinned and in the inbox, what was written last. Typed: the pages of
+/// that name, the pages saying it, and a new page so named; `#tag` the
+/// pages of a tag; `is:task` what is to do; `>` the commands of the menus.
+/// Beside the list, the note chosen, to be read before it is gone to.
 struct QuickOpen: View {
     let store: GraphStore
     @Binding var isShown: Bool
@@ -17,32 +19,11 @@ struct QuickOpen: View {
     @State private var typed = ""
     @State private var sections: [Section] = []
     @State private var chosen = 0
-    @AppStorage("WeftLens") private var lens = Lens.recent.rawValue
+    /// The note chosen, as it reads: beside the list.
+    @State private var preview: (path: String, text: String)?
     @FocusState private var focused: Bool
     /// Where the pointer lay when the list was last drawn or arrowed through: until it moves from there, it chooses nothing.
     @State private var still = NSEvent.mouseLocation
-
-    enum Lens: String, CaseIterable {
-        case recent, pinned, topics, tasks, tags
-        var symbol: String {
-            switch self {
-            case .recent: return "clock"
-            case .pinned: return "tray"
-            case .topics: return GraphStore.topicSymbol
-            case .tasks: return "checklist"
-            case .tags: return "number"
-            }
-        }
-        var name: String {
-            switch self {
-            case .recent: return "Recent"
-            case .pinned: return "Pinned and Inbox"
-            case .topics: return "Topics"
-            case .tasks: return "Tasks"
-            case .tags: return "Tags"
-            }
-        }
-    }
 
     struct Row: Identifiable {
         var id: String
@@ -50,6 +31,8 @@ struct QuickOpen: View {
         var name: String
         var detail: String = ""
         var snippet: String?
+        /// The page it is of: shown beside the list while it is chosen.
+        var path: String?
         /// For a page: what stands for it, in place of the symbol.
         var emblem: Emblem?
         var open: @MainActor (GraphStore) -> Void
@@ -90,7 +73,6 @@ struct QuickOpen: View {
                     .onSubmit { go() }
                     .onKeyPress(.downArrow) { move(1) }
                     .onKeyPress(.upArrow) { move(-1) }
-                    .onKeyPress(.tab) { cycleLens() }
                     .onKeyPress(.escape) {
                         isShown = false
                         return .handled
@@ -98,8 +80,8 @@ struct QuickOpen: View {
             }
             .padding(.horizontal, 20)
             .frame(height: 56)
-            if isBrowsing, !inRiver { lensBar }
             Rectangle().fill(Color.inkRule).frame(height: 1)
+            HStack(alignment: .top, spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     // Not lazy: a few dozen rows at most, and a lazy stack keeps a row it has
@@ -120,16 +102,25 @@ struct QuickOpen: View {
                     }
                     .padding(8)
                 }
-                .frame(height: min(listHeight, 440))
+                .frame(height: boxHeight)
                 .onChange(of: chosen) { _, index in
                     if rows.indices.contains(index) { proxy.scrollTo(index) }
+                    showPreview()
                 }
             }
+            .frame(width: showsPreview ? 400 : nil)
+            if showsPreview {
+                Rectangle().fill(Color.inkRule).frame(width: 1)
+                previewView
+            }
+            }
+            // As tall as the list, no taller: the box never runs down the window.
+            .frame(height: boxHeight)
         }
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.inkPaper))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.inkRule))
         .shadow(color: .black.opacity(0.20), radius: 24, y: 10)
-        .frame(maxWidth: 620)
+        .frame(maxWidth: showsPreview ? 900 : 620)
         .padding(.horizontal, 24)
         .onAppear {
             focused = true
@@ -140,32 +131,72 @@ struct QuickOpen: View {
             if !seed.isEmpty { DispatchQueue.main.async { typed = seed } }
         }
         .onChange(of: typed) { _, _ in find() }
-        .onChange(of: lens) { _, _ in find() }
         .onChange(of: store.indexRevision) { _, _ in find() }
     }
 
-    private var lensBar: some View {
-        HStack(spacing: 4) {
-            ForEach(Lens.allCases, id: \.self) { item in
-                let on = lens == item.rawValue
-                Button { lens = item.rawValue } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: item.symbol).font(.system(size: 11, weight: .semibold))
-                        Text(item.name).font(.system(size: 12, weight: on ? .semibold : .regular))
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 26)
-                    .foregroundStyle(on ? Color.inkAccent : Color.inkSecondary)
-                    .background(Capsule().fill(on ? Color.inkAccent.opacity(0.14) : .clear))
-                    .contentShape(Capsule())
+    /// How tall the list and the note beside it stand.
+    private var boxHeight: CGFloat { min(max(listHeight, showsPreview ? 300 : 0), 440) }
+
+    /// Whether a note is shown beside the list: not when looking in the river, nor among commands.
+    private var showsPreview: Bool { !inRiver && !typed.hasPrefix(">") }
+
+    /// The note chosen, as it reads, quietly: its first lines, set in as its outline is.
+    private var previewView: some View {
+        ScrollView {
+            if let preview {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.label(path: preview.path, title: store.knownTitle(preview.path) ?? QuickOpen.pageName(preview.path)))
+                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.inkText)
+                    Text(preview.text.isEmpty ? "Nothing written yet" : preview.text)
+                        .font(.system(size: 13)).foregroundStyle(preview.text.isEmpty ? Color.inkFaint : Color.inkSecondary)
+                        .lineSpacing(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .padding(18)
             }
-            Spacer()
-            Text("⇥").font(.system(size: 11)).foregroundStyle(Color.inkFaint)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .frame(height: boxHeight)
+    }
+
+    private func showPreview() {
+        guard showsPreview, rows.indices.contains(chosen), let path = rows[chosen].path else {
+            preview = nil
+            return
+        }
+        if preview?.path == path { return }
+        let file = (try? store.engine.read(path: path)) ?? nil
+        var text = Self.plain(file ?? "")
+        // Its title is said above it: not again as its first line.
+        let title = store.knownTitle(path) ?? ""
+        if let first = text.split(separator: "\n", maxSplits: 1).first, !title.isEmpty, first.trimmingCharacters(in: .whitespaces) == title {
+            text = String(text.dropFirst(first.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        preview = (path, text)
+    }
+
+    /// A note's first lines as plain words, each set in as deep as it stands.
+    static func plain(_ file: String) -> String {
+        var lines = file.components(separatedBy: "\n")[...]
+        if lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") { lines = lines[(end + 1)...] }
+        return lines.prefix(60).map { line in
+            let depth = line.prefix { $0 == " " || $0 == "\t" }.count / 2
+            let words = line.replacingOccurrences(of: #"^\s*(#{1,6}\s+|[-*+]\s+(\[.\]\s+)?|\d+[.)]\s+|>\s?)"#, with: "", options: .regularExpression)
+            return String(repeating: "    ", count: depth) + Self.unescaped(inlinePlainText(text: words))
+        }.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Characters a file keeps escaped — `&#32;` for a space kept at a line's end — as they read.
+    static func unescaped(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        var out = text
+        for (named, said) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&nbsp;", " ")] { out = out.replacingOccurrences(of: named, with: said) }
+        while let range = out.range(of: #"&#(x[0-9A-Fa-f]+|[0-9]+);"#, options: .regularExpression) {
+            let code = out[range].dropFirst(2).dropLast()
+            let value = code.hasPrefix("x") ? UInt32(code.dropFirst(), radix: 16) : UInt32(code)
+            out.replaceSubrange(range, with: value.flatMap(UnicodeScalar.init).map { String(Character($0)) } ?? "")
+        }
+        return out
     }
 
     private func rowView(_ row: Row, at index: Int) -> some View {
@@ -202,12 +233,6 @@ struct QuickOpen: View {
         return .handled
     }
 
-    private func cycleLens() -> KeyPress.Result {
-        guard isBrowsing, let index = Lens.allCases.firstIndex(where: { $0.rawValue == lens }) else { return .ignored }
-        lens = Lens.allCases[(index + 1) % Lens.allCases.count].rawValue
-        return .handled
-    }
-
     private func go(toOpen: Bool = false) {
         let rows = rows
         guard rows.indices.contains(chosen) else { return }
@@ -223,7 +248,7 @@ struct QuickOpen: View {
         let place = store.openPlace(of: page.path)
         let river = place.map { store.title(of: store.rivers[$0.river]) } ?? store.home(of: page.path)
         let shown = river.map { "In \($0)  ⌘↩" } ?? (store.isTopic(page.path) ? "Topic" : nil)
-        var row = Row(id: "page:\(page.path)\(snippet == nil ? "" : ":text")", symbol: symbol(forKind: page.kind), name: page.label, detail: shown ?? detail ?? when(page), snippet: snippet, emblem: snippet == nil ? store.emblem(page) : nil) {
+        var row = Row(id: "page:\(page.path)\(snippet == nil ? "" : ":text")", symbol: symbol(forKind: page.kind), name: page.label, detail: shown ?? detail ?? when(page), snippet: snippet, path: page.path, emblem: snippet == nil ? store.emblem(page) : nil) {
             $0.open(page: page, after: $0.river.selected)
         }
         if river != nil { row.goTo = { $0.goToNote(path: page.path, title: page.title) } }
@@ -244,7 +269,7 @@ struct QuickOpen: View {
     /// A card of the river shown, to go to where it stands.
     private func card(_ card: Card, snippet: String? = nil) -> Row {
         let label = store.label(path: card.path, title: card.title)
-        return Row(id: "card:\(card.id)\(snippet == nil ? "" : ":text")", symbol: "doc.text", name: label, detail: snippet == nil ? "In this river" : "", snippet: snippet, emblem: snippet == nil ? store.emblem(path: card.path, title: card.title) : nil) { store in
+        return Row(id: "card:\(card.id)\(snippet == nil ? "" : ":text")", symbol: "doc.text", name: label, detail: snippet == nil ? "In this river" : "", snippet: snippet, path: card.path, emblem: snippet == nil ? store.emblem(path: card.path, title: card.title) : nil) { store in
             store.leaving()
             withAnimation(.snappy(duration: 0.24)) { store.river.reveal(card.id) }
         }
@@ -319,38 +344,33 @@ struct QuickOpen: View {
             chosen = 0
             return
         }
+        if name.hasPrefix(">") {
+            sections = commands(String(name.dropFirst()).trimmingCharacters(in: .whitespaces))
+            chosen = 0
+            return
+        }
+        if name.hasPrefix("#") {
+            sections = tagged(String(name.dropFirst()))
+            chosen = 0
+            showPreview()
+            return
+        }
+        if name.lowercased().replacingOccurrences(of: " ", with: "") == "is:task" {
+            sections = tasks()
+            chosen = 0
+            showPreview()
+            return
+        }
         if name.isEmpty {
-            switch Lens(rawValue: lens) ?? .recent {
-            case .recent:
-                let today = Self.day(Date())
-                let todayRow = Row(id: "today", symbol: "calendar", name: "Today", detail: today) { $0.open(name: today, after: $0.river.selected) }
-                found.append(Section(id: "recent", title: nil, rows: [todayRow] + query("sort: -modified\nlimit: 30").map { page($0) }))
-            case .pinned:
-                let pinned = query("in: Pinned")
-                let inbox = query("in: Inbox")
-                if !pinned.isEmpty { found.append(Section(id: "pinned", title: "Pinned", rows: pinned.map { page($0) })) }
-                if !inbox.isEmpty { found.append(Section(id: "inbox", title: "Inbox", rows: inbox.map { page($0, detail: "Inbox") })) }
-            case .topics:
-                // Each gone to as its river.
-                found.append(Section(id: "topics", title: nil, rows: query("is: \(GraphStore.topicKey)\nsort: title").map { page($0) }))
-            case .tasks:
-                let pages = query("is: task\nsort: -modified").filter { ((try? store.engine.fields(path: $0.path)) ?? []).contains { $0.key == "task" && $0.values.first == "todo" } }
-                if !pages.isEmpty { found.append(Section(id: "todo", title: "To-Do Notes", rows: pages.map { page($0, detail: "To do") })) }
-                let tasks = (try? store.engine.openTasks()) ?? []
-                let rows = tasks.prefix(60).enumerated().map { index, task in
-                    Row(id: "task:\(index)", symbol: "circle", name: inlinePlainText(text: task.text), detail: Self.pageName(task.path)) { store in
-                        let title = ((try? store.engine.page(path: task.path)) ?? nil)?.title ?? task.path
-                        store.show(path: task.path, title: title, after: store.river.selected)
-                        store.rememberRivers()
-                    }
-                }
-                if !rows.isEmpty { found.append(Section(id: "tasks", title: "Tasks", rows: rows)) }
-            case .tags:
-                let tags = (try? store.engine.tags()) ?? []
-                found.append(Section(id: "tags", title: nil, rows: tags.map { tag in
-                    Row(id: "tag:\(tag.tag)", symbol: "number", name: tag.tag, detail: "\(tag.pages)") { $0.open(name: tag.tag, after: $0.river.selected) }
-                }))
-            }
+            let today = Self.day(Date())
+            let todayRow = Row(id: "today", symbol: "calendar", name: "Today", detail: today, path: "daily/\(today).md") { $0.open(name: today, after: $0.river.selected) }
+            found.append(Section(id: "today", title: nil, rows: [todayRow]))
+            let pinned = query("in: Pinned")
+            let inbox = query("in: Inbox")
+            if !pinned.isEmpty { found.append(Section(id: "pinned", title: "Pinned", rows: pinned.map { page($0) })) }
+            if !inbox.isEmpty { found.append(Section(id: "inbox", title: "Inbox", rows: inbox.map { page($0, detail: "Inbox") })) }
+            let held = Set(pinned.map(\.path) + inbox.map(\.path))
+            found.append(Section(id: "recent", title: "Recent", rows: query("sort: -modified\nlimit: 30").filter { !held.contains($0.path) }.map { page($0) }))
         } else {
             var top: [Row] = []
             // A day or a week asked for in words: today, last tuesday, next week, Jan 3.
@@ -381,7 +401,7 @@ struct QuickOpen: View {
             let hits = ((try? store.engine.search(typed: name, limit: 12)) ?? []).filter { !named.contains($0.path) }
             if !hits.isEmpty {
                 found.append(Section(id: "text", title: "In Text", rows: hits.map { hit in
-                    Row(id: "text:\(hit.path)", symbol: "text.magnifyingglass", name: hit.title, snippet: hit.snippet.replacingOccurrences(of: "\n", with: " ")) { store in
+                    Row(id: "text:\(hit.path)", symbol: "text.magnifyingglass", name: hit.title, snippet: hit.snippet.replacingOccurrences(of: "\n", with: " "), path: hit.path) { store in
                         // Found by what it says: shown narrowed to where it says it, the words marked.
                         // A topic is gone to as its river, whatever found it.
                         if store.isTopic(hit.path) { return store.openTopic(path: hit.path, title: hit.title) }
@@ -395,6 +415,94 @@ struct QuickOpen: View {
         }
         sections = found
         chosen = 0
+        showPreview()
+    }
+
+    // MARK: Tags, tasks and commands
+
+    /// `#tag`: the pages of the tag typed whole; while it is being typed, the tags it begins.
+    private func tagged(_ typed: String) -> [Section] {
+        let tags = (try? store.engine.tags()) ?? []
+        let typed = typed.lowercased()
+        var found: [Section] = []
+        if let tag = tags.first(where: { $0.tag.lowercased() == typed }) {
+            found.append(Section(id: "tagged", title: "#\(tag.tag)", rows: query("tag: \(tag.tag)\nsort: -modified").map { page($0) }))
+        }
+        let others = tags.filter { $0.tag.lowercased().hasPrefix(typed) && $0.tag.lowercased() != typed }
+        if !others.isEmpty {
+            found.append(Section(id: "tags", title: "Tags", rows: others.prefix(30).map { tag in
+                Row(id: "tag:\(tag.tag)", symbol: "number", name: tag.tag, detail: "\(tag.pages)") { $0.open(name: tag.tag, after: $0.river.selected) }
+            }))
+        }
+        return found
+    }
+
+    /// `is:task`: what is to do — notes that are to-dos, then the open boxes in notes.
+    private func tasks() -> [Section] {
+        var found: [Section] = []
+        let pages = query("is: task\nsort: -modified").filter { ((try? store.engine.fields(path: $0.path)) ?? []).contains { $0.key == "task" && $0.values.first == "todo" } }
+        if !pages.isEmpty { found.append(Section(id: "todo", title: "To-Do Notes", rows: pages.map { page($0, detail: "To do") })) }
+        let tasks = (try? store.engine.openTasks()) ?? []
+        let rows = tasks.prefix(60).enumerated().map { index, task in
+            Row(id: "task:\(index)", symbol: "circle", name: inlinePlainText(text: task.text), detail: Self.pageName(task.path), path: task.path) { store in
+                let title = ((try? store.engine.page(path: task.path)) ?? nil)?.title ?? task.path
+                store.show(path: task.path, title: title, after: store.river.selected)
+                store.rememberRivers()
+            }
+        }
+        if !rows.isEmpty { found.append(Section(id: "tasks", title: "Tasks", rows: rows)) }
+        return found
+    }
+
+    /// `>`: every command of the menus that can be done now, by its name, with its key.
+    private func commands(_ typed: String) -> [Section] {
+        guard let bar = NSApp.mainMenu else { return [] }
+        var rows: [Row] = []
+        func walk(_ menu: NSMenu, in place: String?) {
+            menu.update()
+            for item in menu.items where !item.isSeparatorItem && !item.isHidden {
+                if let submenu = item.submenu {
+                    // The app's own menu and Services are not commands for here.
+                    if submenu === NSApp.servicesMenu { continue }
+                    walk(submenu, in: menu === bar ? (item === bar.items.first ? nil : item.title) : place)
+                    continue
+                }
+                guard place != nil, item.isEnabled, item.action != nil, !item.title.isEmpty, Self.names(item.title, typed) else { continue }
+                rows.append(Row(id: "command:\(place ?? ""):\(item.title)", symbol: "command", name: item.title, detail: Self.keys(of: item).map { "\(place ?? "")  \($0)" } ?? (place ?? "")) { _ in
+                    // Done once the palette is gone: what it does may open something of its own.
+                    DispatchQueue.main.async {
+                        guard let menu = item.menu else { return }
+                        let index = menu.index(of: item)
+                        if index >= 0 { menu.performActionForItem(at: index) }
+                    }
+                })
+            }
+        }
+        walk(bar, in: nil)
+        return rows.isEmpty ? [] : [Section(id: "commands", title: nil, rows: Array(rows.prefix(80)))]
+    }
+
+    /// What a menu item's key is, as a menu shows it: ⇧⌘N.
+    private static func keys(of item: NSMenuItem) -> String? {
+        guard !item.keyEquivalent.isEmpty else { return nil }
+        let flags = item.keyEquivalentModifierMask
+        var said = ""
+        if flags.contains(.control) { said += "⌃" }
+        if flags.contains(.option) { said += "⌥" }
+        if flags.contains(.shift) || item.keyEquivalent != item.keyEquivalent.lowercased() { said += "⇧" }
+        if flags.contains(.command) { said += "⌘" }
+        let key: String = switch item.keyEquivalent {
+        case "\r": "↩"
+        case "\u{8}", "\u{7f}": "⌫"
+        case "\t": "⇥"
+        case " ": "Space"
+        case String(UnicodeScalar(NSUpArrowFunctionKey)!): "↑"
+        case String(UnicodeScalar(NSDownArrowFunctionKey)!): "↓"
+        case String(UnicodeScalar(NSLeftArrowFunctionKey)!): "←"
+        case String(UnicodeScalar(NSRightArrowFunctionKey)!): "→"
+        default: item.keyEquivalent.uppercased()
+        }
+        return said + key
     }
 
     static func pageName(_ path: String) -> String {
