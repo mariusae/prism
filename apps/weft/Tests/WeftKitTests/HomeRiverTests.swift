@@ -22,6 +22,8 @@ final class HomeRiverTests: XCTestCase {
     func testNamingARiverGivesItsNotesAHomeAndMovingCarriesIt() throws {
         let (folder, store) = try graph()
         defer { store.close(); try? FileManager.default.removeItem(at: folder) }
+        // Out of Home, where Weft opens: a river of its own.
+        store.newRiver()
         store.open(name: "Plan")
         let plan = try XCTUnwrap(store.river.cards.first)
         XCTAssertNil(store.home(of: plan.path))

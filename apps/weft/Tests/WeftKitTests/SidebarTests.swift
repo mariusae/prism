@@ -14,17 +14,35 @@ final class SidebarTests: XCTestCase {
         }
         let store = try GraphStore(root: folder)
         defer { store.close(); try? FileManager.default.removeItem(at: folder) }
-        XCTAssertEqual(store.savedRivers.map(\.name), ["Alpha", "Beta", "Gamma"])
+        XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Alpha", "Beta", "Gamma"])
         store.orderSavedRivers(["Gamma", "Alpha", "Beta"])
-        XCTAssertEqual(store.savedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
+        XCTAssertEqual(store.otherSavedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
         // Opened again — as another device would — the order is the files'.
         store.close()
         let again = try GraphStore(root: folder)
         defer { again.close() }
-        XCTAssertEqual(again.savedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
+        XCTAssertEqual(again.otherSavedRivers.map(\.name), ["Gamma", "Alpha", "Beta"])
     }
 
     /// Rivers not saved pass through: one left empty goes at once, and only the last few shown are kept.
+    /// Home is always there, first, and where Weft opens.
+    func testHomeIsMadeAndShownFirst() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weft-home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = try GraphStore(root: folder)
+        defer { store.close(); try? FileManager.default.removeItem(at: folder) }
+        XCTAssertEqual(store.river.name, GraphStore.homeRiver)
+        XCTAssertEqual(store.river.icon, "house")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent("rivers/Home.md").path))
+        XCTAssertEqual(store.numberedRivers.first, GraphStore.homeRiver)
+        // Gone elsewhere, and opened again: Home first again.
+        store.newRiver()
+        store.close()
+        let again = try GraphStore(root: folder)
+        defer { again.close() }
+        XCTAssertEqual(again.river.name, GraphStore.homeRiver)
+    }
+
     func testRiversNotSavedGoOnTheirOwn() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weft-passing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("notes"), withIntermediateDirectories: true)

@@ -521,6 +521,7 @@ struct PhoneBar: View {
                 more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
                 Color.clear.frame(height: 14)
                 VStack(spacing: 2) {
+                    railButton(atHome ? "house.fill" : "house", "Home", lit: atHome && !state.showsRivers) { goHome() }
                     railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
                         withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
                     }
@@ -589,6 +590,28 @@ struct PhoneBar: View {
         .accessibilityLabel(name)
     }
 
+    /// Whether Home is the river shown.
+    private var atHome: Bool { river.name == GraphStore.homeRiver }
+
+    /// Home: from the river shown, or from the rivers.
+    private func goHome() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.snappy(duration: 0.3)) {
+            store.goHome()
+            state.showsRivers = false
+        }
+    }
+
+    /// Home, in the bar: a house, filled while Home is shown.
+    private var homeButton: some View {
+        Button { goHome() } label: {
+            Image(systemName: atHome ? "house.fill" : "house").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Home")
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+
     /// Whether today's card is the one in hand: the rail lights Today.
     private var atToday: Bool {
         guard let id = river.selected, let card = river.card(id) else { return false }
@@ -642,6 +665,8 @@ struct PhoneBar: View {
                 HStack(spacing: 8) {
                     // Back, while there is somewhere to go back to — or forward, gone all the way back.
                     if store.canGoBack || store.canGoForward, !nameOnly { back.transition(.scale.combined(with: .opacity)) }
+                    // Home: always somewhere to go back to.
+                    if !nameOnly { homeButton.glassEffectID("home", in: glass) }
                     // Today: tapped, today's note; held, any date. (Finding is the river's name, beside it.)
                     if !nameOnly { Image(systemName: "calendar").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
                         .contentShape(Circle())
@@ -671,7 +696,8 @@ struct PhoneBar: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        if !nameOnly { Color.clear.frame(width: 46, height: 48) }
+                        // No room kept on the right to centre the name: with Home in the bar, the name needs it.
+                        if !nameOnly { Color.clear.frame(width: 10, height: 48) }
                     }
                     .glassEffect(.regular.interactive(), in: .capsule)
                     .glassEffectID("name", in: glass)

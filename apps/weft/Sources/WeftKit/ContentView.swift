@@ -175,6 +175,11 @@ public struct ContentView: View {
                                     Button(place.title) { store.goForward(index + 1) }
                                 }
                             }
+                        // Home: always somewhere to go back to.
+                        Button { withAnimation(.snappy(duration: 0.2)) { store.goHome() } } label: {
+                            Label("Home", systemImage: store.river.name == GraphStore.homeRiver ? "house.fill" : "house")
+                        }
+                        .help("Home (⇧⌘H)")
                     }
                     ToolbarItem(placement: .principal) { RiverTitle(store: store, room: min(max(detailWidth - 420, 220), 860), saves: actions.saveRiver) }
                     ToolbarItemGroup(placement: .primaryAction) {

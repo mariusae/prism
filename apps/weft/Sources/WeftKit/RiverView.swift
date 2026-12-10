@@ -373,7 +373,7 @@ struct RiverTile: View {
                     EmblemView(tile.emblem, size: 18, quiet: Color.inkSecondary)
                     Text(tile.emblem.caption(tile.name)).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.inkText).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(detail ?? (tile.open != nil ? "open" : "\(tile.count)")).font(.system(size: 11)).foregroundStyle(Color.inkFaint)
+                    Text(detail ?? "\(tile.count)").font(.system(size: 11)).foregroundStyle(Color.inkFaint)
                 }
                 .padding(.horizontal, 2)
             }

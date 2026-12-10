@@ -217,12 +217,14 @@ public final class GraphStore {
             engine.settle()
             refreshCounts()
             restoreRivers()
+            goHome()
             bringBackDue()
         } else {
             // The window first: the index is caught up off the main thread, and
             // until it is, what is asked is answered as the index was left.
             refreshCounts()
             restoreRivers()
+            goHome()
             let engine = engine
             Task { [weak self] in
                 await Task.detached(priority: .userInitiated) { engine.settle() }.value
@@ -959,7 +961,9 @@ public final class GraphStore {
         // Saved, in the sidebar's order; then any named in a tab and not saved yet.
         let saved = savedRivers.map(\.name)
         let names = saved + rivers.compactMap(\.name).filter { !saved.contains($0) }
-        let ordered = names.filter { $0 != Self.pinnedRiver && $0 != Self.inboxRiver } + names.filter { $0 == Self.pinnedRiver || $0 == Self.inboxRiver }
+        // Home, Inbox and Pinned last: places a note is kept for a while, not where it belongs.
+        let kept = [Self.homeRiver, Self.inboxRiver, Self.pinnedRiver]
+        let ordered = names.filter { !kept.contains($0) } + names.filter { kept.contains($0) }
         return ordered.first { isIn($0, path: path) }
     }
 
@@ -1119,7 +1123,7 @@ public final class GraphStore {
     /// The open rivers that are saved, read again from their files: at
     /// launch, and whenever a sync or another hand changes one. `names`
     /// limits it to those rivers; nil reads them all.
-    private func readRivers(named names: Set<String>? = nil) {
+    func readRivers(named names: Set<String>? = nil) {
         for river in rivers {
             guard let name = river.name, names?.contains(name) ?? true else { continue }
             guard let saved = (try? engine.river(name: name)) ?? nil else {

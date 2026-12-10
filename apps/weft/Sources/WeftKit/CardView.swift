@@ -182,7 +182,7 @@ struct CardView: View {
             // The river this card is in is no news: it is where one is.
             if let here = river.name, GraphStore.riverName(link.source) == here { return nil }
             // Pinned and the Inbox are marks of a note's own, shown as such: not pages that speak of it.
-            if let held = GraphStore.riverName(link.source), held == GraphStore.pinnedRiver || held == GraphStore.inboxRiver { return nil }
+            if let held = GraphStore.riverName(link.source), [GraphStore.homeRiver, GraphStore.pinnedRiver, GraphStore.inboxRiver].contains(held) { return nil }
             // What it is called, as the store keeps it: not one question to the index for each.
             let name = store.knownTitle(link.source) ?? String(link.source.split(separator: "/").last ?? "").replacingOccurrences(of: ".md", with: "")
             return Source(path: link.source, name: name, title: Days.shown(name), emblem: store.emblem(path: link.source, title: name))

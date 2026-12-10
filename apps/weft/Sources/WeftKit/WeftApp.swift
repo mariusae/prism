@@ -174,6 +174,7 @@ public struct WeftMacApp: App {
                 Button("Back") { withAnimation(.snappy(duration: 0.24)) { store?.goBack() } }.keyboardShortcut("[").disabled(store?.canGoBack != true)
                 Button("Forward") { withAnimation(.snappy(duration: 0.24)) { store?.goForward() } }.keyboardShortcut("]").disabled(store?.canGoForward != true)
                 Divider()
+                Button("Home") { withAnimation(.snappy(duration: 0.2)) { store?.goHome() } }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Today") { today() }.keyboardShortcut("d")
                 Divider()
                 Button("Archive") {

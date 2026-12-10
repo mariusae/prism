@@ -13,10 +13,37 @@ import SwiftUI
 ///   river till a day), and `archived: true` — kept as it is, out of the
 ///   way: dimmed, found after the rest, left out of queries unless they ask.
 extension GraphStore {
+    /// The river that is always there, first: where Weft opens, and where
+    /// the house button goes. A saved river like any other, in its file.
+    public static let homeRiver = "Home"
     /// The saved river a note is pinned by being in.
     public static let pinnedRiver = "Pinned"
     /// The saved river of what is waiting to be read.
     public static let inboxRiver = "Inbox"
+
+    // MARK: Home
+
+    /// Home, made if there is none yet: a river with a house, and nothing in it.
+    func ensureHome() {
+        let file = root.appendingPathComponent("rivers/\(Self.homeRiver).md")
+        guard !FileManager.default.fileExists(atPath: file.path) else { return }
+        _ = try? engine.saveRiver(name: Self.homeRiver, river: SavedRiver(cards: [], query: nil, placed: [], folded: [], pinned: [], opened: [], hidden: [], icon: "house", color: nil, place: nil))
+        refreshSavedRivers()
+    }
+
+    /// Home, shown — made first, if it never was.
+    public func goHome() {
+        ensureHome()
+        openSaved(Self.homeRiver)
+        // Not read into the index yet, as when Weft has only just opened: Home, as its file says.
+        if river.name != Self.homeRiver {
+            let home = River()
+            home.name = Self.homeRiver
+            home.icon = "house"
+            rivers.append(home)
+            currentRiver = rivers.count - 1
+        }
+    }
 
     // MARK: Pinned and Inbox
 

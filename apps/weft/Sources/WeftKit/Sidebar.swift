@@ -25,8 +25,9 @@ struct Sidebar: View {
         VStack(spacing: 0) {
             searchPill
             List {
+                if let home = store.savedRivers.first(where: { $0.name == GraphStore.homeRiver }) { riverRow(home) }
                 row("Today", Emblem(symbol: "sun.max"), isShown: false) { today() }
-                ForEach(GraphStore.firstRivers, id: \.self) { name in
+                ForEach(GraphStore.firstRivers.dropFirst(), id: \.self) { name in
                     if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
                 }
                 if !store.unsavedRivers.isEmpty {
@@ -80,7 +81,7 @@ struct Sidebar: View {
     /// card carried onto it is moved there (with ⌥, shown in both).
     private func riverRow(_ saved: SavedRiverInfo) -> some View {
         let place = SidebarPlace.saved(saved.name)
-        let symbol = saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
+        let symbol = saved.name == GraphStore.homeRiver ? "house" : saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
         let emblem = saved.icon == nil && symbol != nil ? Emblem(symbol: symbol!, color: EmblemColor(named: saved.color)) : saved.emblem
         let number = store.numberedRivers.firstIndex(of: saved.name).flatMap { index -> String? in
             let count = store.numberedRivers.count
