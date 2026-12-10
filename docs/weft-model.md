@@ -29,8 +29,8 @@ A note can now be "in" a river four ways:
 - **Drop `river:`.** "Go to this note's river" becomes "the first river holding it"; the engine already answers `listed in:`. Making a note in a river already writes it into the file, and Move to River already moves the link.
   - Migration: put each of the 53 homed notes into its river's file if it isn't there, then remove the field.
 - **Drop `topic:` and the special mentions river.** "Open as River" makes an ordinary query river, `links to: [[Note]]`, with the note held at the top. The lens showing the row that mentions the note stays, tied to `links to`.
-  - This removes `Topics.swift`, `Kept.mentions`, and the `relate(topic)` on new notes.
-- **`related:` then holds only days**, the stamps new notes now get.
+  - The two ways of opening a note's river ("Open as River" and the names in "Linked from") become one.
+- **`related:` stays for two things:** the day a note was made, and the note whose river it was made in (so it stays in that river's query).
 
 ## Features that become patterns
 
@@ -66,7 +66,7 @@ A one-time tidy could remove them. It changes your notes, so it would run on a c
 
 ## After this
 
-A note's frontmatter would hold at most `related:` (days), `archived:`, `returns:`, `icon:`/`color:`, `cover:`, and `aliases:`. Each has one meaning.
+A note's frontmatter would hold at most `related:`, `archived:`, `returns:`, `icon:`/`color:`, `cover:`, and `aliases:`. Each has one meaning.
 
 A river file would hold links, an optional query, and its icon, colour, folds, and place.
 

@@ -246,7 +246,7 @@ struct QuickOpen: View {
         // In a river — open already, else its home — said so; and ⌘ goes there.
         let place = store.openPlace(of: page.path)
         let river = place.map { store.title(of: store.rivers[$0.river]) } ?? store.home(of: page.path)
-        let shown = river.map { "In \($0)  ⌘↩" } ?? (store.isTopic(page.path) ? "Opens as River" : nil)
+        let shown = river.map { "In \($0)  ⌘↩" }
         var row = Row(id: "page:\(page.path)\(snippet == nil ? "" : ":text")", symbol: symbol(forKind: page.kind), name: page.label, detail: shown ?? detail ?? when(page), snippet: snippet, path: page.path, emblem: snippet == nil ? store.emblem(page) : nil) {
             $0.open(page: page, after: $0.river.selected)
         }
@@ -357,8 +357,7 @@ struct QuickOpen: View {
             top += rivers(named: name)
             let open = Set(here.map(\.path))
             let completed = ((try? store.engine.complete(typed: name, limit: 8)) ?? []).filter { !open.contains($0.path) }
-            // Topics first among the notes called so.
-            let pages = completed.filter { store.isTopic($0.path) } + completed.filter { !store.isTopic($0.path) }
+            let pages = completed
             // Notes of one title are told apart by their files' names.
             let shared = store.sharedLabels(among: pages)
             top += pages.map { found in
@@ -387,8 +386,6 @@ struct QuickOpen: View {
                 found.append(Section(id: "text", title: "In Text", rows: hits.map { hit in
                     Row(id: "text:\(hit.path)", symbol: "text.magnifyingglass", name: hit.title, snippet: hit.snippet.replacingOccurrences(of: "\n", with: " "), path: hit.path) { store in
                         // Found by what it says: shown narrowed to where it says it, the words marked.
-                        // A topic is gone to as its river, whatever found it.
-                        if store.isTopic(hit.path) { return store.openTopic(path: hit.path, title: hit.title) }
                         let words = name.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
                         let river = store.river
                         river.open(Card(path: hit.path, title: hit.title, lens: .words(words)), after: river.selected)

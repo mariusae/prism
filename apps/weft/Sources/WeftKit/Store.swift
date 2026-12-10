@@ -155,7 +155,6 @@ public final class GraphStore {
     /// The notes archived, by path: read with the index.
     var archived: Set<String> = []
     /// The topic notes, by path — `topic:` in their frontmatter: read with the index.
-    var topics: Set<String> = []
     /// Moved on when a note is pinned, put in the inbox, or archived.
     public var collectionsRevision = 0
 
@@ -481,13 +480,12 @@ public final class GraphStore {
         conflicted = (try? engine.conflictedPages()) ?? []
         let marked = { (key: String) in Set(((try? self.engine.fieldValues(key: key)) ?? [:]).filter { !["", "false", "no", "off", "0", "n"].contains($0.value.lowercased().trimmingCharacters(in: .whitespaces)) }.keys) }
         let (newIcons, newColors) = ((try? engine.fieldValues(key: "icon")) ?? icons, (try? engine.fieldValues(key: "color")) ?? colors)
-        let (newArchived, newTopics) = (marked("archived"), marked(Self.topicKey))
-        if newIcons != icons || newColors != colors || newArchived != archived || newTopics != topics { linksDiffer = true }
+        let newArchived = marked("archived")
+        if newIcons != icons || newColors != colors || newArchived != archived { linksDiffer = true }
         // Set only when they differ: each is watched, and setting it redraws what shows it.
         if newIcons != icons { icons = newIcons }
         if newColors != colors { colors = newColors }
         if newArchived != archived { archived = newArchived }
-        if newTopics != topics { topics = newTopics }
         let newHomes = (try? engine.fieldValues(key: "river")) ?? homes
         if newHomes != homes { homes = newHomes }
         refreshSavedRivers()
@@ -528,8 +526,7 @@ public final class GraphStore {
     public func emblem(path: String, title: String) -> Emblem {
         // A river is shown by its own icon, or a letter of its name.
         if let name = Self.riverName(path) { return savedRivers.first(where: { $0.name == name })?.emblem ?? Emblem(title: name) }
-        // A topic with no icon of its own is shown as one.
-        let kind: String? = path.hasPrefix("daily/") || path.hasPrefix("weekly/") ? "calendar" : topics.contains(path) ? Self.topicSymbol : nil
+        let kind: String? = path.hasPrefix("daily/") || path.hasPrefix("weekly/") ? "calendar" : nil
         // A note is given no letter: with no icon of its own, it has none.
         return Emblem(title: title, icon: icons[path], color: colors[path], kindSymbol: kind, letter: false)
     }
@@ -621,8 +618,7 @@ public final class GraphStore {
         let named = (try? engine.complete(typed: typed, limit: 6)) ?? []
         // Notes of one title are told apart by their files' names.
         let shared = sharedLabels(among: named)
-        // Topics first: what a thought is most often linked to.
-        for page in named.filter({ topics.contains($0.path) }) + named.filter({ !topics.contains($0.path) }) where seen.insert(page.path).inserted {
+        for page in named where seen.insert(page.path).inserted {
             offers.append(offer(page, detail: shared.contains(page.label) ? Prism.linkName(path: page.path) : nil))
         }
         for hit in (try? engine.search(typed: typed, limit: 8)) ?? [] where seen.insert(hit.path).inserted && offers.count < 7 {
@@ -675,29 +671,15 @@ public final class GraphStore {
     public func openMention(in path: String, title: String, of page: String, after card: Card.ID?, in river: River? = nil) {
         // A river that names it — in its query, its pinned cards — is opened as the river it is.
         if let name = Self.riverName(path) { return openSaved(name) }
-        // A topic that speaks of it is gone to as a topic is: its river.
-        if isTopic(path) { return openTopic(path: path, title: title) }
         let river = river ?? self.river
         river.open(Card(path: path, title: title, lens: .mentions(page)), after: card)
         rememberRivers()
     }
 
-    /// A river of every page that speaks of one, each card showing where:
-    /// the one already open, if there is one.
+    /// A river of every page that speaks of one, each card showing where: the
+    /// note's own river, as Open as River makes it.
     public func openMentions(of page: String) {
-        // A topic's are its river.
-        if isTopic(page) { return openTopic(path: page, title: (try? engine.page(path: page))??.title ?? Prism.linkName(path: page) ?? page) }
-        if let index = rivers.firstIndex(where: { $0.mentions == page }) {
-            currentRiver = index
-            return
-        }
-        let made = River()
-        made.query = "links to: \(Prism.linkName(path: page) ?? page)\nsort: -modified"
-        made.mentions = page
-        rivers.append(made)
-        currentRiver = rivers.count - 1
-        find(for: made)
-        rememberRivers()
+        openAsRiver(path: page, title: (try? engine.page(path: page))??.title ?? Prism.linkName(path: page) ?? page)
     }
 
     /// A new row at the top of today — under its title, if it has one —
@@ -753,8 +735,6 @@ public final class GraphStore {
     /// The icon a page that links to a note is shown with among them: a
     /// river's own, or the one rivers have; a note, none.
     func mentionIcon(path: String) -> String? {
-        // A topic that links to it: its icon, or the one topics have.
-        if topics.contains(path) { return icons[path] ?? Self.topicSymbol }
         guard let name = Self.riverName(path) else { return nil }
         return savedRivers.first(where: { $0.name == name })?.icon ?? "water.waves"
     }
@@ -826,8 +806,7 @@ public final class GraphStore {
             guard let river = riverNamed(name) else { return nil }
             return savedRivers.first { $0.name == river }?.icon ?? "square.stack"
         }
-        // A topic, with no icon of its own: the one topics have.
-        return icons[found.path] ?? (topics.contains(found.path) ? Self.topicSymbol : nil)
+        return icons[found.path]
     }
 
     /// A row's words as a title shows them: as they read (`plain`), each
@@ -893,10 +872,6 @@ public final class GraphStore {
     public func open(name: String, after card: Card.ID? = nil, in river: River? = nil) {
         leaving()
         let target = resolve(name)
-        // A topic's name leads to its river.
-        if let target, target.exists, isTopic(target.path) {
-            return openTopic(path: target.path, title: (try? engine.page(path: target.path))??.title ?? name)
-        }
         // A river's name leads to the river — never to the file it is kept in.
         if target?.exists != true, let saved = riverNamed(name) { return openSaved(saved) }
         let river = river ?? self.river
@@ -964,11 +939,6 @@ public final class GraphStore {
     /// home river, opened. Says whether it had anywhere to go.
     @discardableResult
     public func goToNote(path: String, title: String) -> Bool {
-        // A topic's place is its river.
-        if isTopic(path) {
-            openTopic(path: path, title: title)
-            return true
-        }
         if goToOpen(path: path) { return true }
         guard let home = home(of: path) else { return false }
         leaving()
@@ -988,8 +958,6 @@ public final class GraphStore {
     public func show(path: String, title: String, after card: Card.ID? = nil, in river: River? = nil) {
         leaving()
         if let name = Self.riverName(path) { return openSaved(name) }
-        // A topic is shown in its river — unless asked to be shown in a river of its own choosing, as a card closed there is brought back.
-        if river == nil, isTopic(path) { return openTopic(path: path, title: title) }
         (river ?? self.river).open(Card(path: path, title: title), after: card)
         rememberRivers()
     }

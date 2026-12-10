@@ -687,7 +687,7 @@ struct CardView: View {
         if draft.exists, !isDay {
             // Any note, as a river: it, and under it every note that links to it.
             if store.topic(of: river) != card.path {
-                Button("Open as River", systemImage: "square.stack") { withAnimation(.snappy(duration: 0.28)) { store.openTopic(path: card.path, title: draft.title) } }
+                Button("Open as River", systemImage: "square.stack") { withAnimation(.snappy(duration: 0.28)) { store.openAsRiver(path: card.path, title: draft.title) } }
             }
         }
         if river.query == nil || !river.isFound(card.id) {

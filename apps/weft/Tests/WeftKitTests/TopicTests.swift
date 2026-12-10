@@ -3,8 +3,8 @@ import Prism
 import XCTest
 @testable import WeftKit
 
-/// A topic note — `topic: true` — gone to as a river: the topic kept at
-/// the top, and under it every note that links to it.
+/// A note's river — Open as River: the note at the top, and under it every
+/// note that links to it.
 @MainActor
 final class TopicTests: XCTestCase {
     private func graph() throws -> (URL, GraphStore) {
@@ -21,18 +21,16 @@ final class TopicTests: XCTestCase {
         (try? String(contentsOf: folder.appendingPathComponent(path), encoding: .utf8)) ?? ""
     }
 
-    func testMakingATopicGoesToItsRiverOfWhatLinksToIt() throws {
+    func testOpenAsRiverGoesToTheRiverOfWhatLinksToIt() throws {
         let (folder, store) = try graph()
         defer { store.close(); try? FileManager.default.removeItem(at: folder) }
         store.open(name: "Other")
         let other = store.river
         let topic = "notes/idle-thoughts.md"
         store.open(name: "Idle Thoughts")
-        XCTAssertFalse(store.isTopic(topic))
 
-        store.toggleTopic(path: topic, title: "Idle Thoughts")
-        XCTAssertTrue(store.isTopic(topic))
-        XCTAssert(file(folder, topic).contains("topic: true"), file(folder, topic))
+        store.openAsRiver(path: topic, title: "Idle Thoughts")
+        XCTAssertFalse(file(folder, topic).contains("topic:"), file(folder, topic))
         let river = store.river
         XCTAssertFalse(river === other)
         XCTAssertEqual(store.topic(of: river), topic)
@@ -42,30 +40,30 @@ final class TopicTests: XCTestCase {
         XCTAssertEqual(Set(river.found.map(\.path)), ["notes/walk.md", "notes/train.md"])
         XCTAssert(river.found.allSatisfy { $0.lens == .mentions(topic) && !$0.folded })
 
-        // Gone to again — by a link, from another river — it is the same river.
+        // Opened as a river again — from another river, or by "Linked from" — it is the same river.
         store.currentRiver = store.rivers.firstIndex { $0 === other }!
-        store.open(name: "Idle Thoughts", after: nil, in: other)
+        store.openAsRiver(path: topic, title: "Idle Thoughts")
+        XCTAssertTrue(store.river === river)
+        store.openMentions(of: topic)
         XCTAssertTrue(store.river === river)
         XCTAssertEqual(store.rivers.filter { store.topic(of: $0) == topic }.count, 1)
-        XCTAssertTrue(store.goToNote(path: topic, title: "Idle Thoughts"))
-        XCTAssertTrue(store.river === river)
+        // A link to the note leads to the note, not its river.
+        store.currentRiver = store.rivers.firstIndex { $0 === other }!
+        store.open(name: "Idle Thoughts", after: nil, in: other)
+        XCTAssertTrue(store.river === other)
+        store.openAsRiver(path: topic, title: "Idle Thoughts")
 
         // A note made in it is of the topic, and so found in it.
         let made = try XCTUnwrap(store.newNote(saying: "one more"))
         XCTAssert(file(folder, made.path).contains("- idle-thoughts"), file(folder, made.path))
 
-        // Unmarked, its river is still its river: any note has one (Open as River).
-        store.toggleTopic(path: topic, title: "Idle Thoughts")
-        XCTAssertFalse(store.isTopic(topic))
-        XCTAssertEqual(store.topic(of: river), topic)
-        XCTAssertFalse(file(folder, topic).contains("topic:"))
     }
 
     func testATopicsRiverNamedIsItsHomeAndIsOpenedAgain() throws {
         let (folder, store) = try graph()
         defer { store.close(); try? FileManager.default.removeItem(at: folder) }
         let topic = "notes/idle-thoughts.md"
-        store.toggleTopic(path: topic, title: "Idle Thoughts")
+        store.openAsRiver(path: topic, title: "Idle Thoughts")
         let river = store.river
         store.rename(river, to: "Thoughts")
         store.save(river)
@@ -76,7 +74,7 @@ final class TopicTests: XCTestCase {
         // Closed, and gone to again: its saved river, not a new one.
         store.newRiver()
         store.closeRiver(at: store.rivers.firstIndex { $0 === river }!)
-        store.open(name: "Idle Thoughts")
+        store.openAsRiver(path: topic, title: "Idle Thoughts")
         XCTAssertEqual(store.river.name, "Thoughts")
         XCTAssertEqual(store.river.cards.first?.path, topic)
         XCTAssertEqual(store.topic(of: store.river), topic)
