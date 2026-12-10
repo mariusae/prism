@@ -521,7 +521,7 @@ struct PhoneBar: View {
                 more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
                 Color.clear.frame(height: 14)
                 VStack(spacing: 2) {
-                    railButton(atHome ? "house.fill" : "house", "Home", lit: atHome && !state.showsRivers) { goHome() }
+                    railButton(homeLit ? "house.fill" : "house", "Home", lit: homeLit) { goHome() }
                     railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
                         withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
                     }
@@ -593,6 +593,9 @@ struct PhoneBar: View {
     /// Whether Home is the river shown.
     private var atHome: Bool { river.name == GraphStore.homeRiver }
 
+    /// The rail lights one place at a time: the rivers, then today's card, then Home.
+    private var homeLit: Bool { atHome && !state.showsRivers && !atToday }
+
     /// Home: from the river shown, or from the rivers.
     private func goHome() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -621,7 +624,7 @@ struct PhoneBar: View {
     /// Today: tapped, today's note; held, any date. In the rail's pill, no glass of its own.
     private func today(inPill: Bool) -> some View {
         Image(systemName: "calendar").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
-            .background(Circle().fill(Color.inkAccent.opacity(inPill && atToday ? 0.16 : 0)))
+            .background(Circle().fill(Color.inkAccent.opacity(inPill && atToday && !state.showsRivers ? 0.16 : 0)))
             .contentShape(Circle())
             .onTapGesture {
                 withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
