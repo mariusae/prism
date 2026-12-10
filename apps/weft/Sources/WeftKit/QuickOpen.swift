@@ -15,7 +15,6 @@ struct QuickOpen: View {
     /// What was typed to bring it up, if a key brought it up.
     var seed: String = ""
     /// Whether only the river shown is looked in: its notes, by name and by what they say.
-    var inRiver = false
     @State private var typed = ""
     @State private var sections: [Section] = []
     @State private var chosen = 0
@@ -59,7 +58,7 @@ struct QuickOpen: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.inkSecondary)
-                TextField(inRiver ? "Find in \(store.title(of: store.river))" : "Find a note, or name a new one", text: $typed)
+                TextField("Find a note, or name a new one", text: $typed)
                     .textFieldStyle(.plain)
                     .font(.system(size: 20))
                     .foregroundStyle(Color.inkText)
@@ -138,7 +137,7 @@ struct QuickOpen: View {
     private var boxHeight: CGFloat { min(max(listHeight, showsPreview ? 300 : 0), 440) }
 
     /// Whether a note is shown beside the list: not when looking in the river, nor among commands.
-    private var showsPreview: Bool { !inRiver && !typed.hasPrefix(">") }
+    private var showsPreview: Bool { !typed.hasPrefix(">") }
 
     /// The note chosen, as it reads, quietly: its first lines, set in as its outline is.
     private var previewView: some View {
@@ -306,27 +305,6 @@ struct QuickOpen: View {
         return typed.lowercased().split { !$0.isLetter && !$0.isNumber }.allSatisfy { word in words.contains { $0.hasPrefix(word) } }
     }
 
-    /// The river's own notes: all of them, or those named or saying what was typed.
-    private func findInRiver(_ name: String) -> [Section] {
-        let cards = store.river.all
-        guard !name.isEmpty else { return [Section(id: "river", title: nil, rows: cards.map { card($0) })] }
-        var found: [Section] = []
-        let named = cards.filter { Self.names(store.label(path: $0.path, title: $0.title), name) }
-        if !named.isEmpty { found.append(Section(id: "river", title: nil, rows: named.map { card($0) })) }
-        // What they say: as written now, saved or not.
-        let words = name.lowercased().split(separator: " ")
-        let saying: [Row] = cards.compactMap { held in
-            let text = store.draft(path: held.path, title: held.title).markdown
-            let lines = text.split(separator: "\n").map(String.init)
-            guard words.allSatisfy({ text.lowercased().contains($0) }), let line = lines.first(where: { line in words.contains { line.lowercased().contains($0) } }) else { return nil }
-            // Its words, without the marks a line opens with.
-            let words = line.replacingOccurrences(of: #"^\s*(#{1,6}\s+|>\s?|([-*+]|\d+[.)])\s+(\[.\]\s+)?)"#, with: "", options: .regularExpression)
-            return card(held, snippet: inlinePlainText(text: words))
-        }
-        if !saying.isEmpty { found.append(Section(id: "text", title: "In Text", rows: saying)) }
-        return found
-    }
-
     /// Finds again — and, where that finds the same rows (the graph moved, and nothing here did), leaves the row chosen chosen.
     private func find() {
         let before = rows.map(\.id)
@@ -339,11 +317,6 @@ struct QuickOpen: View {
     private func search() {
         let name = typed.trimmingCharacters(in: .whitespaces)
         var found: [Section] = []
-        if inRiver {
-            sections = findInRiver(name)
-            chosen = 0
-            return
-        }
         if name.hasPrefix(">") {
             sections = commands(String(name.dropFirst()).trimmingCharacters(in: .whitespaces))
             chosen = 0

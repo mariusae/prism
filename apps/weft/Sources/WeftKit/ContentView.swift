@@ -20,7 +20,6 @@ public final class WindowActions {
     /// Moved to name the river shown — which saves it.
     public var saveRiver = 0
     /// Moved to find among the river's own notes: by name, or in what they say.
-    public var findInRiver = 0
     /// Go to a row of the river's outlines: ⌥⌘P.
     public var goToRow = 0
     /// What Go to Row opens with typed: a snapshot's.
@@ -83,7 +82,6 @@ public struct ContentView: View {
     @State private var showsOverview = false
     @State private var showsTabs = false
     /// Whether what is being found is found among the river's own notes only.
-    @State private var findsInRiver = false
     @State private var showsGoToRow = false
     @State private var columns: NavigationSplitViewVisibility = .detailOnly
     /// How wide the river's side of the window is: what the bar is fitted to.
@@ -133,7 +131,7 @@ public struct ContentView: View {
                     if showsQuickOpen {
                         ZStack(alignment: .top) {
                             Color.black.opacity(0.06).ignoresSafeArea().onTapGesture { showsQuickOpen = false }
-                            QuickOpen(store: store, isShown: $showsQuickOpen, seed: seed, inRiver: findsInRiver).padding(.top, 6)
+                            QuickOpen(store: store, isShown: $showsQuickOpen, seed: seed).padding(.top, 6)
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
                     }
@@ -269,13 +267,6 @@ public struct ContentView: View {
             showsGoToRow.toggle()
         }
         .onChange(of: store.currentRiver) { _, _ in showsGoToRow = false }
-        .onChange(of: actions.findInRiver) { _, _ in
-            if showsQuickOpen, findsInRiver { return showsQuickOpen = false }
-            seed = actions.typed
-            actions.typed = ""
-            findsInRiver = true
-            showsQuickOpen = true
-        }
         .onChange(of: actions.sidebar) { _, _ in
             withAnimation(.snappy(duration: 0.2)) { columns = columns == .detailOnly ? .all : .detailOnly }
         }
@@ -283,7 +274,6 @@ public struct ContentView: View {
 
     private func show(_ typed: String) {
         showsGoToRow = false
-        findsInRiver = false
         seed = typed
         showsQuickOpen = true
     }

@@ -201,13 +201,6 @@ enum Snapshot {
                 for _ in 0..<(Int(environment["WEFT_FIND_STEPS"] ?? "") ?? 0) { store.finding.step() }
             }
         }
-        // WEFT_FIND_IN_RIVER="words": the river's own notes, looked through for them.
-        if let typed = environment["WEFT_FIND_IN_RIVER"] {
-            DispatchQueue.main.async {
-                actions.typed = typed == "1" ? "" : typed
-                actions.findInRiver += 1
-            }
-        }
         if let typed = environment["WEFT_QUICK_OPEN"] {
             DispatchQueue.main.async {
                 actions.typed = typed == "1" ? "" : typed

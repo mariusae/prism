@@ -42,25 +42,6 @@ struct RiverView: View {
         }
     }
 
-    /// A card's size for its tick: its height, once it has been laid out;
-    /// till then, a guess from how much its note holds.
-    private func size(of card: Card) -> Double {
-        // A folded card is ticked as long as its note is, not as its one line:
-        // the ticks say what is in the river, however it is put away.
-        if card.folded, let open = store.cardHeights[card.spot] { return Double(open) + 70 }
-        if !card.folded, let known = heights[card.id] { return Double(known) }
-        return 90 + store.bytes(of: card.path) / 70 * 22
-    }
-
-    /// What a tick's card shows of its note.
-    private func preview(of card: Card) -> TickPreview {
-        let draft = store.draft(path: card.path, title: card.title)
-        let lines = draft.summary.isEmpty ? [] : [draft.summary]
-        let page = (try? store.engine.page(path: card.path)) ?? nil
-        let when = page?.modified.map { Date(timeIntervalSince1970: TimeInterval($0)).formatted(.relative(presentation: .named)) } ?? ""
-        return TickPreview(title: draft.label, detail: when, lines: lines)
-    }
-
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -162,40 +143,12 @@ struct RiverView: View {
                     store.rememberRivers()
                 }
             }
-            // The ticks are the river's scroll bar: its own is put away.
-            .scrollIndicators(.hidden)
             // Cards pass under the bar: nothing is dimmed or blurred at the top…
             .scrollEdgeEffectHidden(true, for: .top)
             // …and the bar is of the page's own paper, opaque, so that what has
             // gone under it is gone — a card's title, then, shown in it.
             .overlay(alignment: .top) {
                 Color.inkPage.frame(height: barDepth).ignoresSafeArea(edges: .top).allowsHitTesting(false)
-            }
-            .overlay(alignment: .trailing) {
-                let cards = river.all
-                if cards.count > 1 {
-                    TickStrip(
-                        sizes: cards.map { size(of: $0) },
-                        lit: Set(cards.indices.filter { showing.contains(cards[$0].id) }),
-                        tints: cards.map { store.emblem(path: $0.path, title: $0.title).color?.color },
-                        days: Set(cards.indices.filter { cards[$0].path.hasPrefix("daily/") || cards[$0].path.hasPrefix("weekly/") }),
-                        onPick: { index in
-                            guard cards.indices.contains(index) else { return }
-                            // Gone to at once, as Manifold goes: nothing slides.
-                            river.selected = cards[index].id
-                            proxy.scrollTo(cards[index].id, anchor: .top)
-                        },
-                        onMove: { from, to in
-                            guard cards.indices.contains(from) else { return }
-                            withAnimation(.snappy(duration: 0.24)) { river.move(cards[from].id, toPlace: to) }
-                            store.rememberRivers()
-                        },
-                        preview: { index in cards.indices.contains(index) ? preview(of: cards[index]) : nil },
-                        onOverview: onOverview
-                    )
-                    .frame(width: TickStripView.lane)
-                    .padding(.trailing, 6)
-                }
             }
             // A query river finds again whenever the graph moves, or it is asked something else.
             .task(id: "\(store.indexRevision)|\(river.query ?? "")|\(river.hidden.count)|\(river.cards.count)") { store.find(for: river) }
