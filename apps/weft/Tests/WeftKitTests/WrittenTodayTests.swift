@@ -46,3 +46,33 @@ final class NewNoteStampTests: XCTestCase {
         XCTAssertFalse(file(named.path).contains(today), file(named.path))
     }
 }
+
+/// A note closed with nothing in it is deleted, not kept; one with words stays.
+@MainActor
+final class EmptyNoteTests: XCTestCase {
+    func testAnEmptyNoteIsDeletedWhenClosed() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("weft-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("notes"), withIntermediateDirectories: true)
+        let store = try GraphStore(root: folder)
+        defer { store.close(); try? FileManager.default.removeItem(at: folder) }
+        func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent(path).path) }
+        let river = try XCTUnwrap(store.river)
+
+        // Made, written in, and the words taken out again: only its day stamp is left.
+        let empty = try XCTUnwrap(store.newNote())
+        let draft = store.draft(path: empty.path, title: empty.title)
+        XCTAssertTrue(exists(empty.path))
+        XCTAssertTrue(draft.isBlank && draft.isUntitled)
+        let id = try XCTUnwrap(river.cards.first { $0.path == empty.path }?.id)
+        store.close(id, in: river)
+        XCTAssertFalse(exists(empty.path))
+
+        // A note with words in it is closed and kept.
+        let kept = try XCTUnwrap(store.newPage(title: "Kept"))
+        let keptDraft = store.draft(path: kept.path, title: "Kept")
+        keptDraft.saveNow()
+        let keptID = try XCTUnwrap(river.cards.first { $0.path == kept.path }?.id)
+        store.close(keptID, in: river)
+        XCTAssertTrue(exists(kept.path))
+    }
+}

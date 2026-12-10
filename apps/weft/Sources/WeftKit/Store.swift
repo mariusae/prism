@@ -1462,7 +1462,14 @@ public final class GraphStore {
         guard let card = river.card(id) else { return }
         let before = stood(river)
         let found = river.isFound(id)
-        draft(path: card.path, title: card.title).saveNow()
+        let draft = draft(path: card.path, title: card.title)
+        draft.saveNow()
+        // A note closed with nothing in it — no title, no words — is not
+        // kept, whatever else its file holds. Undo brings it back.
+        if NotePath.isNote(card.path), draft.exists, draft.isBlank, draft.isUntitled {
+            delete(id, in: river, saying: "Deleted an empty note")
+            return
+        }
         let action = remember(shut: [(card, river.cards.firstIndex { $0.id == id } ?? 0, found)], in: river)
         river.close(id)
         rememberRivers()
