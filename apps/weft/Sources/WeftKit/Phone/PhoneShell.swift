@@ -614,21 +614,25 @@ struct PhoneBar: View {
         if vertical { column } else { bar }
     }
 
-    /// Down the right edge, under the clock: every river, today, the
-    /// rest, and a new note. The river's name stays at the foot.
+    /// Down the right edge, under the clock, as Claude's app stands its
+    /// rail: back and ⋯ apart, at the top; then one pill of where to go —
+    /// find (and the rivers), today, every river — and a new note, today
+    /// lit while today's card is the one in hand. The river's name stays
+    /// at the foot.
     private var column: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 10) {
                 if store.canGoBack || store.canGoForward { back }
-                Button { state.showsOverview = true } label: {
-                    Image(systemName: "square.on.square").font(.system(size: 17, weight: .medium)).frame(width: 48, height: 48).contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("All Rivers")
-                today
                 more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
-                new
+                Color.clear.frame(height: 14)
+                VStack(spacing: 2) {
+                    railButton("magnifyingglass", "Find, and the Rivers") { state.start = .find }
+                    today(inPill: true)
+                    railButton("square.on.square", "All Rivers") { state.showsOverview = true }
+                    new(inPill: true)
+                }
+                .padding(4)
+                .glassEffect(.regular.interactive(), in: .capsule)
             }
             .foregroundStyle(Color.inkAccent)
         }
@@ -677,9 +681,28 @@ struct PhoneBar: View {
         .accessibilityHint("Hold for where you have been")
     }
 
-    /// Today: tapped, today's note; held, any date.
-    private var today: some View {
+    /// One of the rail's pill: a symbol, lit or not.
+    private func railButton(_ symbol: String, _ name: String, lit: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(Color.inkAccent.opacity(lit ? 0.16 : 0)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
+
+    /// Whether today's card is the one in hand: the rail lights Today.
+    private var atToday: Bool {
+        guard let id = river.selected, let card = river.card(id) else { return false }
+        return card.path == "daily/\(Days.name(Date())).md"
+    }
+
+    /// Today: tapped, today's note; held, any date. In the rail's pill, no glass of its own.
+    private func today(inPill: Bool) -> some View {
         Image(systemName: "calendar").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
+            .background(Circle().fill(Color.inkAccent.opacity(inPill && atToday ? 0.16 : 0)))
             .contentShape(Circle())
             .onTapGesture {
                 withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
@@ -692,7 +715,7 @@ struct PhoneBar: View {
             .accessibilityLabel("Today")
             .accessibilityHint("Hold to go to another date")
             .accessibilityAddTraits(.isButton)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .modifier(OwnGlass(on: !inPill))
     }
 
     /// At the foot: today, the river's name — to find a note, or go
@@ -801,14 +824,16 @@ struct PhoneBar: View {
     /// A new note, at a tap. Held, a microphone: what is said is heard,
     /// and let go, kept as a new note — or, slid well up from the + first,
     /// given up.
-    private var new: some View {
+    private var new: some View { new(inPill: false) }
+
+    private func new(inPill: Bool) -> some View {
         Image(systemName: held.listening ? "mic.fill" : "plus")
             .font(.system(size: 20, weight: .medium))
             .foregroundStyle(held.listening ? Color.red : Color.inkAccent)
             .contentTransition(.symbolEffect(.replace))
             .frame(width: 48, height: 48)
             .contentShape(.circle)
-            .glassEffect(.regular.interactive(), in: .circle)
+            .modifier(OwnGlass(on: !inPill))
             // UIKit's, not SwiftUI's: told the moment the finger lands, so
             // that the hold is as long as it says.
             .gesture(Press { phase in
@@ -929,10 +954,9 @@ struct PhoneBar: View {
             if store.rivers.count > 1 { Button("All Rivers", systemImage: "square.on.square") { state.showsOverview = true } }
             Section {
                 Button("Go to Date…", systemImage: "calendar.badge.clock") { showsCalendar = true }
+                // One kind of to-do: a box, - [ ], at the top of today.
                 Button("New To-Do", systemImage: "circle") {
-                    withAnimation(.snappy(duration: 0.28)) {
-                        if let card = store.newNote() { store.draft(path: card.path, title: card.title).setTask(.todo) }
-                    }
+                    withAnimation(.snappy(duration: 0.28)) { _ = store.writeAtTopOfToday(todo: true) }
                 }
                 Button("New Note from Pasteboard", systemImage: "doc.on.clipboard") { store.newNoteFromPasteboard() }
                     .disabled(!UIPasteboard.general.hasStrings && !UIPasteboard.general.hasImages)
@@ -980,6 +1004,16 @@ struct PhoneBar: View {
                 }
                 .contentShape(Rectangle())
         }
+    }
+}
+#endif
+
+#if os(iOS)
+/// A button's own glass, a circle — or none, standing in a pill of glass.
+private struct OwnGlass: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.glassEffect(.regular.interactive(), in: .circle) } else { content }
     }
 }
 #endif
