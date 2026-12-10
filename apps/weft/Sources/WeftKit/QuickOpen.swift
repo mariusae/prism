@@ -369,6 +369,17 @@ struct QuickOpen: View {
                 top.append(Row(id: "new", symbol: "plus", name: "New note “\(name)”", detail: "↩") { _ = $0.newPage(title: name) })
             }
             found.append(Section(id: "names", title: nil, rows: top))
+            // Rows of the river's cards that say it — what Go to Row was.
+            let rows = RiverOutline.lines(RiverOutline.read(store.river, in: store), typed: name).filter { $0.isFound && $0.row != nil }.prefix(6)
+            if !rows.isEmpty {
+                found.append(Section(id: "rows", title: "In This River", rows: rows.map { line in
+                    let card = store.river.card(line.card)
+                    return Row(id: "row:\(line.id)", symbol: line.done == true ? "checkmark.square" : line.done == false ? "square" : "list.bullet.indent", name: line.words,
+                               detail: card.map { store.label(path: $0.path, title: $0.title) } ?? "", path: card?.path) { store in
+                        store.goToRow(card: line.card, index: line.row ?? 0)
+                    }
+                }))
+            }
             // The pages saying it, after the pages named it.
             let named = Set(pages.map(\.path)).union(open)
             let hits = ((try? store.engine.search(typed: name, limit: 12)) ?? []).filter { !named.contains($0.path) }

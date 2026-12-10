@@ -41,10 +41,10 @@ A note can now be "in" a river four ways:
 | Task notes, `task: todo/done` (12 open, 28 done) | `- [ ]` rows, as New To-Do already writes. Migration: each open task note becomes `- [ ] [[Note]]` on today. Done ones keep their field, unread. |
 | `snoozed_until:` (2 notes) | `returns:` (Move to River on a Date). Migrate both, then drop the reading code. |
 | Reading queue and the Weft Reader app | The Inbox river, read top to bottom. The reader view is a way to show any card with a link. "Put off" is Move to River on a Date. The `WeftReader` target and `ReaderApp.swift` go. |
-| Weekly pages (10) | Plain notes. The `week` kind and its special cases in five files go. |
+| Weekly pages (10) | *Kept.* Weeks are the engine's, shared with Prism; Weft's own special cases are a handful of single conditions, so dropping them saves next to nothing. |
 | "Written in today" and stamped notes | One line at the foot of a day, "On this day", listing both without repeats. |
 | Go to Row (⌥⌘P) | A ⌘K scope, "in this river". `GoToRow.swift` goes; `RiverOutline` stays for the cards overview. |
-| Focus cards (a card of one row) | Not used in any river file. Drop; "Move Rows to New Note" covers the need. |
+| Focus cards (a card of one row) | *Kept.* This is Bike's Focus In (⌘.), which the editor matches; it is rarely saved into a river file, which is why none holds one. |
 
 ## What stays, considered
 
@@ -73,7 +73,7 @@ A river file would hold links, an optional query, and its icon, colour, folds, a
 ## Order
 
 1. Code that's already unused: the stamp form, Show As, topic marking, and Reflect's mark converter.
-2. Card pin, Go to Row, weekly pages, and focus cards: code only, no data to move.
+2. Card pin and Go to Row: code only, no data to move.
 3. Topics as query rivers, and the "On this day" line.
 4. The Reader app and reading queue folded into Inbox.
 5. Migrations, run on a copy first, then yours with your yes: `river:` into river files, task notes into rows, `snoozed_until:`, and the import tidy.

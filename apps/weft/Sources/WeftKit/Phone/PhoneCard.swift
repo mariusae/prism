@@ -452,7 +452,6 @@ struct PhoneCard: View {
                 .cardMenu { holdMenu }
                 .onDrag { carry() } preview: { carriedLabel }
                 if store.isPinned(card.path) { Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.inkAccent) }
-                if river.card(card.id)?.pinned == true { Image(systemName: "arrow.up.to.line.compact").font(.caption).foregroundStyle(Color.inkSecondary) }
                 if store.isArchived(card.path) { ArchivedLabel() }
             }
         }

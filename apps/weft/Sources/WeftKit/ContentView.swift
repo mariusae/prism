@@ -20,10 +20,6 @@ public final class WindowActions {
     /// Moved to name the river shown — which saves it.
     public var saveRiver = 0
     /// Moved to find among the river's own notes: by name, or in what they say.
-    /// Go to a row of the river's outlines: ⌥⌘P.
-    public var goToRow = 0
-    /// What Go to Row opens with typed: a snapshot's.
-    public var goToRowSeed = ""
     public init() {}
 }
 
@@ -82,7 +78,6 @@ public struct ContentView: View {
     @State private var showsOverview = false
     @State private var showsTabs = false
     /// Whether what is being found is found among the river's own notes only.
-    @State private var showsGoToRow = false
     @State private var columns: NavigationSplitViewVisibility = .detailOnly
     /// How wide the river's side of the window is: what the bar is fitted to.
     @State private var detailWidth: CGFloat = 900
@@ -137,16 +132,6 @@ public struct ContentView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.12), value: showsQuickOpen)
-                .overlay(alignment: .top) {
-                    if showsGoToRow {
-                        ZStack(alignment: .top) {
-                            Color.black.opacity(0.06).ignoresSafeArea().onTapGesture { showsGoToRow = false }
-                            GoToRow(store: store, isShown: $showsGoToRow, typed: actions.goToRowSeed).padding(.top, 6)
-                        }
-                        .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
-                    }
-                }
-                .animation(.easeOut(duration: 0.12), value: showsGoToRow)
                 // ⇧⌘M: a river to move the card chosen to, found by name.
                 .overlay(alignment: .top) {
                     if let moving = store.movingCards {
@@ -262,18 +247,12 @@ public struct ContentView: View {
             showsOverview = false
             if store.finding.isShown { store.finding.close() }
         }
-        .onChange(of: actions.goToRow) { _, _ in
-            showsQuickOpen = false
-            showsGoToRow.toggle()
-        }
-        .onChange(of: store.currentRiver) { _, _ in showsGoToRow = false }
         .onChange(of: actions.sidebar) { _, _ in
             withAnimation(.snappy(duration: 0.2)) { columns = columns == .detailOnly ? .all : .detailOnly }
         }
     }
 
     private func show(_ typed: String) {
-        showsGoToRow = false
         seed = typed
         showsQuickOpen = true
     }

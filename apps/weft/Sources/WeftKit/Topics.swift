@@ -72,10 +72,8 @@ extension GraphStore {
         let river = self.river
         // Each note in it shown where it speaks of the topic, and open to begin with.
         if river.mentions == nil { river.mentions = path }
-        var top = Card(path: path, title: title)
-        top.pinned = true
+        let top = Card(path: path, title: title)
         if let index = river.cards.firstIndex(where: { $0.path == path && $0.focus == nil }) {
-            if !river.cards[index].pinned { river.togglePin(river.cards[index].id) }
             river.cards[index].lens = nil
             river.reveal(river.cards[index].id)
         } else {

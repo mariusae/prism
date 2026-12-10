@@ -437,11 +437,6 @@ struct CardView: View {
                     if store.isPinned(card.path) {
                         Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.inkAccent)
                     }
-                    // Kept at the river's top.
-                    if river.card(card.id)?.pinned == true {
-                        Image(systemName: "arrow.up.to.line.compact").font(.caption).foregroundStyle(Color.inkSecondary)
-                            .help("Kept at the top of this river")
-                    }
                 if store.isArchived(card.path) { ArchivedLabel() }
                 }
                 Spacer(minLength: 8)

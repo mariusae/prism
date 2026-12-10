@@ -39,7 +39,6 @@ final class TopicTests: XCTestCase {
         XCTAssertEqual(store.title(of: river), "Idle Thoughts")
         // The topic at the top, kept there; under it what links to it, each where it does.
         XCTAssertEqual(river.cards.map(\.path), [topic])
-        XCTAssertTrue(river.cards[0].pinned)
         XCTAssertEqual(Set(river.found.map(\.path)), ["notes/walk.md", "notes/train.md"])
         XCTAssert(river.found.allSatisfy { $0.lens == .mentions(topic) && !$0.folded })
 
@@ -72,7 +71,7 @@ final class TopicTests: XCTestCase {
         store.save(river)
         XCTAssertEqual(store.home(of: topic), "Thoughts")
         let saved = file(folder, "rivers/Thoughts.md")
-        XCTAssert(saved.contains("links to: idle-thoughts") && saved.contains("pinned:"), saved)
+        XCTAssert(saved.contains("links to: idle-thoughts"), saved)
 
         // Closed, and gone to again: its saved river, not a new one.
         store.newRiver()

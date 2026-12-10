@@ -74,7 +74,6 @@ public struct WeftMacApp: App {
                 // ⌘K: find, open, or do anything — and ⌘O, as it was, heard in RiverKeys.
                 Button("Search…") { actions.quickOpen += 1 }.keyboardShortcut("k")
                 // As Bike's: a row of any card in the river, found by what it says, the outline kept in sight.
-                Button("Go to Row…") { actions.goToRow += 1 }.keyboardShortcut("p", modifiers: [.command, .option])
                 Button(store?.river.name == nil ? "Save River…" : "Rename River…") { actions.saveRiver += 1 }.keyboardShortcut("s")
                 Divider()
                 Button("Open Folder…") { choose() }.keyboardShortcut("o", modifiers: [.command, .shift])

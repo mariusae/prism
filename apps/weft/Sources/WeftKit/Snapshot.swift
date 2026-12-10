@@ -179,8 +179,6 @@ enum Snapshot {
         if environment["WEFT_OVERVIEW"] != nil { DispatchQueue.main.async { actions.overview += 1 } }
         // WEFT_TABS: every river at once (⌘\\).
         if environment["WEFT_TABS"] != nil { DispatchQueue.main.async { actions.tabsOverview += 1 } }
-        // WEFT_GO_TO_ROW=words: Go to Row, with those words typed.
-        if let typed = environment["WEFT_GO_TO_ROW"] { DispatchQueue.main.async { actions.goToRowSeed = typed; actions.goToRow += 1 } }
         // WEFT_MENTION="Meeting|2026-11-12": that note gone to as a backlink pill goes to it — showing where it speaks of the page.
         if let pair = environment["WEFT_MENTION"]?.split(separator: "|").map(String.init), pair.count == 2, let note = store.resolve(pair[0]), let page = store.resolve(pair[1]) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.openMention(in: note.path, title: pair[0], of: page.path, after: store.river.selected) }
