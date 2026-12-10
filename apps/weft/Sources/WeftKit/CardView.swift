@@ -28,8 +28,6 @@ struct CardView: View {
     @State private var stampsDay = false
     @State private var newTitle = ""
     @State private var backlinks: [Source] = []
-    /// On today's card: the notes written in today — what Stamp with Today did by hand.
-    @State private var writtenToday: [Source] = []
     @State private var tags: [String] = []
     /// The pointer over the strip of actions at an untitled note's corner.
     @State private var overCorner = false
@@ -87,7 +85,6 @@ struct CardView: View {
                 if !tags.isEmpty || !draft.related.isEmpty { foot }
                 // In its own river, what links to a topic is the river: not said again under it.
                 if !backlinks.isEmpty, store.topic(of: river) != card.path { mentions }
-                if !writtenToday.isEmpty { written }
             }
         }
         // Archived: kept as it is, out of the way — dimmed.
@@ -193,10 +190,13 @@ struct CardView: View {
         // Those archived, after the rest.
         backlinks = backlinks.filter { !store.isArchived($0.path) } + backlinks.filter { store.isArchived($0.path) }
         tags = (try? store.engine.tagsOf(path: card.path)) ?? []
-        writtenToday = card.path == "daily/\(Days.name(Date())).md" ? store.writtenToday().filter { !seen.contains($0) }.map { path in
-            let name = store.knownTitle(path) ?? Prism.linkName(path: path) ?? path
-            return Source(path: path, name: name, title: Days.shown(name), emblem: store.emblem(path: path, title: name))
-        } : []
+        // Today's: what links to it, and after that what was written in it — one line, "On this day".
+        if card.path == "daily/\(Days.name(Date())).md" {
+            backlinks += store.writtenToday().filter { seen.insert($0).inserted }.map { path in
+                let name = store.knownTitle(path) ?? Prism.linkName(path: path) ?? path
+                return Source(path: path, name: name, title: Days.shown(name), emblem: store.emblem(path: path, title: name))
+            }
+        }
         store.cardFeet[Self.footKey(card, in: river)] = Foot(backlinks: backlinks, tags: tags)
     }
 
@@ -612,7 +612,7 @@ struct CardView: View {
     /// The pages that link here: one line of quiet text, each name a way there.
     private var mentions: some View {
         row {
-            MentionLine(titles: backlinks.map(\.title), icons: backlinks.map { store.mentionIcon(path: $0.path) }, open: { openMention(backlinks[$0]) }, openAll: {
+            MentionLine(titles: backlinks.map(\.title), label: isDay ? "On this day" : "Linked from", icons: backlinks.map { store.mentionIcon(path: $0.path) }, open: { openMention(backlinks[$0]) }, openAll: {
                 withAnimation(.snappy(duration: 0.24)) { store.openMentions(of: card.path) }
             }, preview: { index in
                 // Under the pointer a moment: where that note speaks of this one.
@@ -624,15 +624,6 @@ struct CardView: View {
         }
     }
 
-    /// Today's card: the notes written in today, each a way there.
-    private var written: some View {
-        row {
-            MentionLine(titles: writtenToday.map(\.title), label: "Written in today", icons: writtenToday.map { store.mentionIcon(path: $0.path) }, open: { index in
-                let source = writtenToday[index]
-                withAnimation(.snappy(duration: 0.28)) { store.show(path: source.path, title: source.name, after: card.id) }
-            }, openAll: {})
-        }
-    }
 
     /// A page that links here, opened after this card — showing where it does.
     private func openMention(_ source: Source) {
