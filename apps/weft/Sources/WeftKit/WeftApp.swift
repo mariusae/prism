@@ -53,7 +53,7 @@ public struct WeftMacApp: App {
             .onReceive(NotificationCenter.default.publisher(for: .weftSignedIn)) { _ in reopen() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in store?.saveAll() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in store?.saveAll() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if Snapshot.path == nil { store?.engine.sync() } }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in if Snapshot.path == nil { store?.engine.sync(); store?.bringBackDue() } }
         }
         .defaultSize(width: 1240, height: 860)
         .commands {

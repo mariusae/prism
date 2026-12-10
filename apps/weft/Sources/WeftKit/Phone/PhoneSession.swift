@@ -64,7 +64,7 @@ public final class PhoneSession {
             // Which repository the graph is, for the other app — Weft Reader — to bring down the same.
             if !Self.isTrial, let remote = store?.remote { UserDefaults(suiteName: Setup.appGroup)?.set(remote, forKey: Self.graphRemoteKey) }
             store?.takeSharedPages()
-            if let store { Glances.takeTicks(store) }
+            if let store { Glances.takeTicks(store); store.bringBackDue() }
         } catch {
             failure = "\(error)"
         }

@@ -108,6 +108,7 @@ struct PhoneCard: View {
     @State private var isRenaming = false
     @State private var newTitle = ""
     @State private var choosesLook = false
+    @State private var returnsLater = false
     @State private var addsTag = false
     @State private var linksNote = false
     @State private var stampsDay = false
@@ -349,6 +350,13 @@ struct PhoneCard: View {
         }
         .fullScreenCover(isPresented: $stampsDay) {
             BottomCard { DayStamper(draft: draft) { stampsDay = false; refresh() } }
+        }
+        .sheet(isPresented: $returnsLater) {
+            ReturnLaterForm(store: store, title: draft.label) { name, day in
+                returnsLater = false
+                store.moveOnDate(card.id, from: river, to: name, on: day)
+            } cancel: { returnsLater = false }
+            .presentationDetents([.medium])
         }
         .sheet(isPresented: $choosesLook) {
             EmblemPicker(
@@ -770,7 +778,10 @@ struct PhoneCard: View {
         }
         // Where it is.
         Section {
-            if river.query == nil || !river.isFound(card.id) { MoveToRiverMenu(store: store, river: river, ids: [card.id]) }
+            if river.query == nil || !river.isFound(card.id) {
+                MoveToRiverMenu(store: store, river: river, ids: [card.id])
+                if draft.exists, !isDay { Button("Move to River on a Date…", systemImage: "calendar.badge.clock") { returnsLater = true } }
+            }
             Button("Move to Top", systemImage: "arrow.up.to.line") {
                 withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: 0) }
                 store.rememberRivers()

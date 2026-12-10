@@ -22,6 +22,7 @@ struct CardView: View {
     @State private var isHovered = false
     @State private var isRenaming = false
     @State private var choosesLook = false
+    @State private var returnsLater = false
     @State private var addsTag = false
     @State private var linksNote = false
     @State private var stampsDay = false
@@ -126,6 +127,12 @@ struct CardView: View {
                 }
                 .popover(isPresented: $stampsDay, arrowEdge: .bottom) {
                     DayStamper(draft: draft) { stampsDay = false; refresh() }.frame(width: 300)
+                }
+                .sheet(isPresented: $returnsLater) {
+                    ReturnLaterForm(store: store, title: draft.label) { name, day in
+                        returnsLater = false
+                        store.moveOnDate(card.id, from: river, to: name, on: day)
+                    } cancel: { returnsLater = false }
                 }
                 .popover(isPresented: $choosesLook, arrowEdge: .bottom) {
                     EmblemPicker(
@@ -670,7 +677,10 @@ struct CardView: View {
                 Button("Open as River", systemImage: "square.stack") { withAnimation(.snappy(duration: 0.28)) { store.openTopic(path: card.path, title: draft.title) } }
             }
         }
-        if river.query == nil || !river.isFound(card.id) { MoveToRiverMenu(store: store, river: river, ids: [card.id]) }
+        if river.query == nil || !river.isFound(card.id) {
+            MoveToRiverMenu(store: store, river: river, ids: [card.id])
+            if draft.exists, !isDay { Button("Move to River on a Date…", systemImage: "calendar.badge.clock") { returnsLater = true } }
+        }
         if draft.exists, !isDay {
             Button(store.isPinned(card.path) ? "Unpin" : "Pin", systemImage: store.isPinned(card.path) ? "pin.slash" : "pin") { store.togglePinned(path: card.path, title: draft.title) }
             // A note made a to-do before there was one kind of to-do: still ticked off here.

@@ -42,7 +42,7 @@ public final class GraphStore {
     public private(set) var conflicted: [PageInfo] = []
 
     /// One draft a page, however many rivers show it.
-    @ObservationIgnored private var drafts: [String: PageDraft] = [:]
+    @ObservationIgnored private(set) var drafts: [String: PageDraft] = [:]
     /// Finding in the river shown: what is typed, and where it is.
     public let finding = RiverFind()
     /// What names lead to, kept until the index next moves.
@@ -181,6 +181,7 @@ public final class GraphStore {
             engine.settle()
             refreshCounts()
             restoreRivers()
+            bringBackDue()
         } else {
             // The window first: the index is caught up off the main thread, and
             // until it is, what is asked is answered as the index was left.
@@ -192,6 +193,7 @@ public final class GraphStore {
                 guard let self else { return }
                 self.indexRevision += 1
                 self.refreshCounts()
+                self.bringBackDue()
             }
         }
         try? engine.watch()
