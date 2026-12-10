@@ -626,7 +626,7 @@ struct CardView: View {
                 // Called by its title — or, never given one, by its first words;
                 // a note that is only a picture is called nothing, and shown by it.
                 let named = !(thumb != nil && draft.isUntitled && draft.label == "Untitled")
-                Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText)))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
+                Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
                     .font(TextSettings.font(TextSettings.size))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)

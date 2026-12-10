@@ -633,7 +633,7 @@ struct PhoneCard: View {
             lead(size: TextSettings.size * 1.1)
             let thumb = draft.firstPicture.flatMap { Pictures.image(at: $0.address, in: store) }
             let named = !(thumb != nil && draft.isUntitled && draft.label == "Untitled")
-            Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText)))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
+            Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
                 .font(TextSettings.font(TextSettings.size))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)

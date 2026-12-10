@@ -19,8 +19,6 @@ struct Sidebar: View {
     @State private var hovered: SidebarPlace?
     /// The row a card is carried over.
     @State private var targeted: SidebarPlace?
-    /// The river a river being dragged would go before, while it is over it.
-    @State private var riverTarget: String?
 
     private var others: [SavedRiverInfo] { store.otherSavedRivers }
 
@@ -40,13 +38,9 @@ struct Sidebar: View {
                 }
                 if !others.isEmpty {
                     Section("Rivers") {
+                        // Dragged into order the list's own way, as Finder's and Mail's sidebars are.
                         ForEach(others) { saved in riverRow(saved) }
-                        // Dropped under the last: at the end.
-                        Color.clear.frame(height: 10)
-                            .overlay(alignment: .top) { if riverTarget == "" { insertion } }
-                            .onDrop(of: [UTType.weftRiver], isTargeted: Binding(get: { riverTarget == "" }, set: { riverTarget = $0 ? "" : (riverTarget == "" ? nil : riverTarget) })) { providers in
-                                dropRiver(providers, before: nil)
-                            }
+                            .onMove { from, to in moveRivers(from, to) }
                     }
                 } else {
                     Text("Name a river — click its name at the top, or ⌘S — and it is kept here, on every device.")
@@ -94,30 +88,11 @@ struct Sidebar: View {
         return row(saved.name, emblem, detail: detail, isShown: store.shownPlace == place, place: place) {
             withAnimation(.snappy(duration: 0.2)) { store.openSaved(saved.name) }
         }
-        // A river dragged by its row, to be put before another.
-        .onDrag {
-            let provider = NSItemProvider()
-            provider.registerDataRepresentation(forTypeIdentifier: UTType.weftRiver.identifier, visibility: .ownProcess) { done in
-                done(Data(saved.name.utf8), nil)
-                return nil
-            }
-            return provider
+        // A card carried here: moved into this river (with ⌥, shown in both).
+        .onDrop(of: [CardMove.type], isTargeted: targetBinding(place)) { providers in
+            targeted = nil
+            return saved.isQuery ? false : carry(providers, to: .saved(saved.name))
         }
-        // A card carried here (moved into this river), or a river (put before this one): one drop, told apart.
-        .onDrop(of: [CardMove.type, UTType.weftRiver], delegate: RowDrop(
-            entered: { isRiver in
-                if isRiver { if !GraphStore.firstRivers.contains(saved.name) { riverTarget = saved.name } } else { targeted = place }
-            },
-            exited: {
-                if riverTarget == saved.name { riverTarget = nil }
-                if targeted == place { targeted = nil }
-            },
-            perform: { providers, isRiver in
-                if isRiver { return GraphStore.firstRivers.contains(saved.name) ? false : dropRiver(providers, before: saved.name) }
-                targeted = nil
-                return saved.isQuery ? false : carry(providers, to: .saved(saved.name))
-            }))
-        .overlay(alignment: .top) { if riverTarget == saved.name { insertion.offset(y: -3) } }
         .contextMenu {
             Button("Rename…", systemImage: "character.cursor.ibeam") { style(place) }
             Button("Icon and Colour…", systemImage: "paintpalette") { style(place) }
@@ -163,21 +138,15 @@ struct Sidebar: View {
         }
     }
 
-    /// Where a river dragged will go: a line between rows.
-    private var insertion: some View {
-        Capsule().fill(Color.inkAccent).frame(height: 2).padding(.horizontal, 10).allowsHitTesting(false)
-    }
-
-    /// A river dropped before another — or, with none, at the end.
-    private func dropRiver(_ providers: [NSItemProvider], before target: String?) -> Bool {
-        riverTarget = nil
-        guard let provider = providers.first else { return false }
-        _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.weftRiver.identifier) { data, _ in
-            guard let data else { return }
-            let name = String(decoding: data, as: UTF8.self)
-            Task { @MainActor in withAnimation(.snappy(duration: 0.22)) { store.moveSavedRiver(name, before: target) } }
+    /// Rivers dragged in the list: put before the one now at `to`, or at the end.
+    private func moveRivers(_ from: IndexSet, _ to: Int) {
+        let rivers = others
+        let before = to < rivers.count ? rivers[to].name : nil
+        withAnimation(.snappy(duration: 0.22)) {
+            for index in from.sorted() where rivers.indices.contains(index) && rivers[index].name != before {
+                store.moveSavedRiver(rivers[index].name, before: before)
+            }
         }
-        return true
     }
 
     private func close(_ river: River) {
@@ -277,21 +246,4 @@ extension Notification.Name {
     static let weftSignedIn = Notification.Name("WeftSignedIn")
 }
 
-/// A drop on a sidebar row, which may be a card or a river: each its own way.
-private struct RowDrop: DropDelegate {
-    var entered: (_ isRiver: Bool) -> Void
-    var exited: () -> Void
-    var perform: (_ providers: [NSItemProvider], _ isRiver: Bool) -> Bool
-
-    private static func isRiver(_ info: DropInfo) -> Bool { info.hasItemsConforming(to: [UTType.weftRiver]) }
-
-    func dropEntered(info: DropInfo) { entered(Self.isRiver(info)) }
-    func dropExited(info: DropInfo) { exited() }
-    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
-    func performDrop(info: DropInfo) -> Bool {
-        let isRiver = Self.isRiver(info)
-        exited()
-        return perform(info.itemProviders(for: isRiver ? [UTType.weftRiver] : [CardMove.type]), isRiver)
-    }
-}
 #endif
