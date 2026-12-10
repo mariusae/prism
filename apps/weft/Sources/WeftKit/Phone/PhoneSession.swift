@@ -58,7 +58,7 @@ public final class PhoneSession {
     public func open() {
         guard store == nil, let folder = Self.folder else { return }
         do {
-            store = try GraphStore(root: folder, token: Account.shared.tokenProvider, relay: Setup.relayHost)
+            store = try GraphStore(root: folder, token: Account.shared.tokenProvider, relay: Setup.relayHost, settleFirst: false)
             failure = nil
             register()
             // Which repository the graph is, for the other app — Weft Reader — to bring down the same.

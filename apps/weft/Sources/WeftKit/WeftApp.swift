@@ -21,7 +21,7 @@ public struct WeftMacApp: App {
         var opened: GraphStore?
         var failure: String?
         if let url = Self.rememberedGraph() {
-            do { opened = try GraphStore(root: url, token: Account.shared.tokenProvider, relay: Setup.relayHost) } catch let error { failure = "\(error)" }
+            do { opened = try GraphStore(root: url, token: Account.shared.tokenProvider, relay: Setup.relayHost, settleFirst: false) } catch let error { failure = "\(error)" }
         }
         _store = State(initialValue: opened)
         _failure = State(initialValue: failure)
@@ -238,7 +238,7 @@ public struct WeftMacApp: App {
         do {
             store?.close()
             store = nil
-            let opened = try GraphStore(root: url, token: Account.shared.tokenProvider, relay: Setup.relayHost)
+            let opened = try GraphStore(root: url, token: Account.shared.tokenProvider, relay: Setup.relayHost, settleFirst: false)
             store = opened
             RiverKeys.install(store: opened, actions: actions)
             failure = nil

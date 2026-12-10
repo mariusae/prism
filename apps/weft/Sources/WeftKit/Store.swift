@@ -22,6 +22,13 @@ public final class GraphStore {
     /// Moves whenever the indices were brought up to date: what a view of
     /// backlinks, search, tasks or a query redraws on.
     public private(set) var indexRevision = 0
+    /// Moves only when what a link shows may differ: a note made, gone or
+    /// renamed, or one's icon, colour, archiving or topic changed. What an
+    /// editor redoes its look on — not every save, as `indexRevision` moves.
+    public private(set) var linkRevision = 0
+    /// What each note is called, as the index has it: kept, so that an update
+    /// is checked only for the notes it touched.
+    @ObservationIgnored private var knownTitles: [String: String] = [:]
     public private(set) var sync: SyncStatus = .idle
     /// The last thing a sync said, for the sidebar's foot.
     public private(set) var syncNote: String?
@@ -158,7 +165,9 @@ public final class GraphStore {
     /// Opens the graph in a folder. With a `token`, it syncs as that
     /// GitHub account; with a `relay` too, it listens there, and syncs
     /// the moment another device pushes.
-    public init(root: URL, token: TokenProvider? = nil, relay host: String? = nil) throws {
+    /// With `settleFirst` false — as the apps open it — the index is caught
+    /// up off the main thread, after the window is up.
+    public init(root: URL, token: TokenProvider? = nil, relay host: String? = nil, settleFirst: Bool = true) throws {
         self.root = root
         let options = Self.options
         // A folder that is no repository yet becomes one: a graph can start anywhere.
@@ -168,9 +177,23 @@ public final class GraphStore {
         let observer = Observer(store: self)
         self.observer = observer
         engine.setObserver(observer: observer)
-        engine.settle()
-        refreshCounts()
-        restoreRivers()
+        if settleFirst || Days.isHeadless {
+            engine.settle()
+            refreshCounts()
+            restoreRivers()
+        } else {
+            // The window first: the index is caught up off the main thread, and
+            // until it is, what is asked is answered as the index was left.
+            refreshCounts()
+            restoreRivers()
+            let engine = engine
+            Task { [weak self] in
+                await Task.detached(priority: .userInitiated) { engine.settle() }.value
+                guard let self else { return }
+                self.indexRevision += 1
+                self.refreshCounts()
+            }
+        }
         try? engine.watch()
         note("account", "Opened \(root.path) — remote \(engine.remoteUrl() ?? "none") — \(token == nil ? "no GitHub token: syncing as git would unasked" : "syncing with a GitHub token")")
         // A graph kept on GitHub, signed in to: hear of each push to it.
@@ -268,7 +291,7 @@ public final class GraphStore {
             knownMembers.removeAll()
             for path in paths { knownBytes[path] = nil }
             indexRevision += 1
-            refreshCounts()
+            refreshCounts(changed: paths)
             // A file written by another hand: a draft with nothing unsaved takes it.
             for path in paths { drafts[path]?.fileChanged() }
             riversChanged(in: paths)
@@ -432,21 +455,46 @@ public final class GraphStore {
         savedRivers[index].titles = Array(river.cards.prefix(6).map(\.title))
     }
 
-    private func refreshCounts() {
+    /// What is counted and marked across the graph, read again: whole, or —
+    /// given the paths an update touched — only as far as they could change it.
+    private func refreshCounts(changed: [String]? = nil) {
         readPictures()
-        pageCount = (try? engine.allPages().count) ?? pageCount
+        var linksDiffer = false
+        if let changed {
+            // Only the notes touched: made, gone, or renamed.
+            for path in changed {
+                let title = ((try? engine.page(path: path)) ?? nil)?.title
+                if knownTitles[path] != title {
+                    knownTitles[path] = title
+                    linksDiffer = true
+                }
+            }
+        } else {
+            let pages = (try? engine.allPages()) ?? []
+            let titles = Dictionary(pages.map { ($0.path, $0.title) }, uniquingKeysWith: { first, _ in first })
+            linksDiffer = titles != knownTitles
+            knownTitles = titles
+        }
+        if pageCount != knownTitles.count { pageCount = knownTitles.count }
         conflicted = (try? engine.conflictedPages()) ?? []
-        icons = (try? engine.fieldValues(key: "icon")) ?? icons
-        colors = (try? engine.fieldValues(key: "color")) ?? colors
-        homes = (try? engine.fieldValues(key: "river")) ?? homes
-        archived = Set(((try? engine.fieldValues(key: "archived")) ?? [:]).filter { !["", "false", "no", "off", "0", "n"].contains($0.value.lowercased().trimmingCharacters(in: .whitespaces)) }.keys)
-        topics = Set(((try? engine.fieldValues(key: Self.topicKey)) ?? [:]).filter { !["", "false", "no", "off", "0", "n"].contains($0.value.lowercased().trimmingCharacters(in: .whitespaces)) }.keys)
+        let marked = { (key: String) in Set(((try? self.engine.fieldValues(key: key)) ?? [:]).filter { !["", "false", "no", "off", "0", "n"].contains($0.value.lowercased().trimmingCharacters(in: .whitespaces)) }.keys) }
+        let (newIcons, newColors) = ((try? engine.fieldValues(key: "icon")) ?? icons, (try? engine.fieldValues(key: "color")) ?? colors)
+        let (newArchived, newTopics) = (marked("archived"), marked(Self.topicKey))
+        if newIcons != icons || newColors != colors || newArchived != archived || newTopics != topics { linksDiffer = true }
+        // Set only when they differ: each is watched, and setting it redraws what shows it.
+        if newIcons != icons { icons = newIcons }
+        if newColors != colors { colors = newColors }
+        if newArchived != archived { archived = newArchived }
+        if newTopics != topics { topics = newTopics }
+        let newHomes = (try? engine.fieldValues(key: "river")) ?? homes
+        if newHomes != homes { homes = newHomes }
         refreshSavedRivers()
+        if linksDiffer { linkRevision += 1 }
     }
 
     /// The saved rivers as the lists show them, read again.
     func refreshSavedRivers() {
-        savedRivers = engine.riverNames().map { name in
+        let read = engine.riverNames().map { name in
             let river = (try? engine.river(name: name)) ?? nil
             var titles = (river?.cards.prefix(6).map(\.title)) ?? []
             var count = river?.cards.count ?? 0
@@ -457,6 +505,8 @@ public final class GraphStore {
             }
             return SavedRiverInfo(name: name, icon: river?.icon, color: river?.color, cards: count, titles: Array(titles.prefix(6)), isQuery: river?.query != nil)
         }
+        // Set only when it differs: the sidebar and the tabs redraw on it.
+        if read != savedRivers { savedRivers = read }
     }
 
     // MARK: - Emblems
@@ -464,6 +514,15 @@ public final class GraphStore {
     /// What stands for a page wherever it is shown small: its icon, or a
     /// letter of its title, in its colour. The rule is PrismEmblem's; all
     /// this adds is where a page's icon and colour are found.
+    /// For the bench: what an index update of one note costs the store, read whole and read as now.
+    func benchRefresh(_ path: String) -> (whole: Duration, touched: Duration) {
+        let clock = ContinuousClock()
+        return (clock.measure { refreshCounts() }, clock.measure { refreshCounts(changed: [path]) })
+    }
+
+    /// What a note is called, as the index last had it: nil for one it has not.
+    public func knownTitle(_ path: String) -> String? { knownTitles[path] }
+
     public func emblem(path: String, title: String) -> Emblem {
         // A river is shown by its own icon, or a letter of its name.
         if let name = Self.riverName(path) { return savedRivers.first(where: { $0.name == name })?.emblem ?? Emblem(title: name) }

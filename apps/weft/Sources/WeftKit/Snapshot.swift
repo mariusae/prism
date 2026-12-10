@@ -43,6 +43,10 @@ enum Snapshot {
             card = Card(path: largest.path, title: draft.title)
         }))
         _ = card
+        let refreshed = store.benchRefresh(middle.path)
+        print("an index update of one note, counts read whole:", ms(refreshed.whole), "— only what it touched:", ms(refreshed.touched))
+        let linked = (try? store.engine.backlinks(path: largest.path)) ?? []
+        print("a card's foot, \(linked.count) backlinks — a page() for each:", ms(clock.measure { for link in linked { _ = try? store.engine.page(path: link.source) } }), "— titles kept:", ms(clock.measure { for link in linked { _ = store.knownTitle(link.source) } }))
         print("Quick Open, nothing typed (30 recent):", ms(clock.measure { _ = try? store.engine.runQuery(body: "sort: -modified\nlimit: 30", this: nil) }))
         print("Quick Open, a letter typed (names + text):", ms(clock.measure {
             _ = try? store.engine.complete(typed: "p", limit: 8)

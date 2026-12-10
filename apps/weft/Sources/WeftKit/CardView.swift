@@ -176,9 +176,9 @@ struct CardView: View {
             if let here = river.name, GraphStore.riverName(link.source) == here { return nil }
             // Pinned and the Inbox are marks of a note's own, shown as such: not pages that speak of it.
             if let held = GraphStore.riverName(link.source), held == GraphStore.pinnedRiver || held == GraphStore.inboxRiver { return nil }
-            let page = (try? store.engine.page(path: link.source)) ?? nil
-            let name = page?.title ?? String(link.source.split(separator: "/").last ?? "").replacingOccurrences(of: ".md", with: "")
-            return Source(path: link.source, name: name, title: page?.label ?? name, emblem: store.emblem(path: link.source, title: name))
+            // What it is called, as the store keeps it: not one question to the index for each.
+            let name = store.knownTitle(link.source) ?? String(link.source.split(separator: "/").last ?? "").replacingOccurrences(of: ".md", with: "")
+            return Source(path: link.source, name: name, title: Days.shown(name), emblem: store.emblem(path: link.source, title: name))
         }
         // Those archived, after the rest.
         backlinks = backlinks.filter { !store.isArchived($0.path) } + backlinks.filter { store.isArchived($0.path) }
@@ -497,7 +497,7 @@ struct CardView: View {
                 // in every app, as an outline or as text.
                 NoteEditorView(
                     editor: shown, theme: Ink.editorTheme, isWriting: isWriting, height: $bodyHeight,
-                    refresh: store.indexRevision,
+                    refresh: store.linkRevision,
                     pageExists: { name in store.leadsSomewhere(name) },
                     pageArchived: { name in store.resolve(name).map { store.isArchived($0.path) } ?? false },
                     linkLabel: { name in store.linkLabel(name) },
