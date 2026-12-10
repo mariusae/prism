@@ -280,7 +280,7 @@ struct RiverTitle: View {
         HStack(spacing: 8) {
             Button { styling = true } label: {
                 HStack(spacing: 7) {
-                    EmblemView(Emblem(title: store.title(of: river), icon: river.icon, color: river.color, letter: false), size: 16, style: .plain, quiet: Color.inkSecondary)
+                    EmblemView(GraphStore.riverEmblem(name: river.name, title: store.title(of: river), icon: river.icon, color: river.color), size: 18, style: .tile, quiet: Color.inkSecondary)
                     // A river not saved is only passing through: its name in italics.
                     Text(store.title(of: river))
                         .font(.system(size: 13, weight: .semibold))

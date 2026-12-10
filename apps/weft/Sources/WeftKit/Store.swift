@@ -16,6 +16,14 @@ import PrismEmblem
 @MainActor
 @Observable
 public final class GraphStore {
+    /// A river's emblem, wherever it is shown: its own icon; else Home's,
+    /// the Inbox's and Pinned's symbol; else the first letter of its name.
+    public static func riverEmblem(name: String?, title: String, icon: String?, color: String?) -> Emblem {
+        let symbol = name == homeRiver ? "house" : name == inboxRiver ? "tray" : name == pinnedRiver ? "pin" : nil
+        if icon == nil, let symbol { return Emblem(symbol: symbol, color: EmblemColor(named: color)) }
+        return Emblem(title: title, icon: icon, color: color)
+    }
+
     public let engine: PrismEngine
     public let root: URL
 

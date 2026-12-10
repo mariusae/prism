@@ -85,8 +85,7 @@ struct Sidebar: View {
     /// card carried onto it is moved there (with ⌥, shown in both).
     private func riverRow(_ saved: SavedRiverInfo) -> some View {
         let place = SidebarPlace.saved(saved.name)
-        let symbol = saved.name == GraphStore.homeRiver ? "house" : saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
-        let emblem = saved.icon == nil && symbol != nil ? Emblem(symbol: symbol!, color: EmblemColor(named: saved.color)) : saved.emblem
+        let emblem = GraphStore.riverEmblem(name: saved.name, title: saved.name, icon: saved.icon, color: saved.color)
         let number = store.numberedRivers.firstIndex(of: saved.name).flatMap { index -> String? in
             let count = store.numberedRivers.count
             return index < 8 ? "\(index + 1)" : index == count - 1 ? "9" : nil
