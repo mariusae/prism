@@ -596,7 +596,8 @@ struct CardView: View {
                 }
                 // The pages it names as related — a day it was stamped with — beside its tags.
                 ForEach(store.related(draft.related)) { page in
-                    FootPill(title: page.title, emblem: page.emblem, tint: Color.inkAccent) { store.open(name: page.name, after: card.id, in: river) }
+                    FootPill(title: page.title, emblem: page.emblem, tint: Color.inkAccent, action: { store.open(name: page.name, after: card.id, in: river) },
+                             onRemove: page.isDay ? { withAnimation(.snappy(duration: 0.2)) { draft.unrelate(page.written) } } : nil)
                         .help("Related: \(page.title)")
                         .contextMenu {
                             Button("Open", systemImage: "arrow.up.right") { store.open(name: page.name, after: card.id, in: river) }
@@ -911,24 +912,38 @@ struct FootPill: View {
     /// Drawn over something else — fanned out of a pile — and so not to be seen through.
     var solid = false
     let action: () -> Void
+    /// Taking it off the note: an x, under the pointer.
+    var onRemove: (() -> Void)?
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                if emblem.isShown { EmblemView(emblem, size: 12, style: .plain, quiet: tint) }
-                Text(emblem.caption(title)).font(.system(size: 12)).lineLimit(1)
+        HStack(spacing: 2) {
+            Button(action: action) {
+                HStack(spacing: 3) {
+                    if emblem.isShown { EmblemView(emblem, size: 12, style: .plain, quiet: tint) }
+                    Text(emblem.caption(title)).font(.system(size: 12)).lineLimit(1)
+                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .foregroundStyle(tint)
-            .background(Capsule().fill(tint.opacity(isHovered ? 0.14 : 0.07)))
-            .background(Capsule().fill(solid ? Color.inkCard : .clear))
-            .contentShape(Capsule())
+            .buttonStyle(.plain)
+            // It leads somewhere, as a link in the text does: a hand.
+            .pointerStyle(.link)
+            if let onRemove {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 12, height: 12).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(isHovered ? 1 : 0)
+                .help("Remove")
+            }
         }
-        .buttonStyle(.plain)
-        // It leads somewhere, as a link in the text does: a hand.
-        .pointerStyle(.link)
+        .padding(.leading, 7)
+        .padding(.trailing, onRemove == nil ? 7 : 4)
+        .padding(.vertical, 2.5)
+        .foregroundStyle(tint)
+        .background(Capsule().fill(tint.opacity(isHovered ? 0.14 : 0.07)))
+        .background(Capsule().fill(solid ? Color.inkCard : .clear))
+        .contentShape(Capsule())
         .onHover { isHovered = $0 }
     }
 }

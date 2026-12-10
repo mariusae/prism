@@ -585,7 +585,7 @@ struct PhoneCard: View {
             }
             // The pages it names as related — a day it was stamped with — beside its tags.
             ForEach(store.related(draft.related)) { page in
-                pill(page.title, page.emblem, Color.inkAccent) { store.open(name: page.name, after: card.id, in: river) }
+                pill(page.title, page.emblem, Color.inkAccent, remove: page.isDay ? { withAnimation(.snappy(duration: 0.2)) { draft.unrelate(page.written) } } : nil) { store.open(name: page.name, after: card.id, in: river) }
                     .contextMenu {
                         Button("Open", systemImage: "arrow.up.right") { store.open(name: page.name, after: card.id, in: river) }
                         Button("Remove", systemImage: "minus.circle", role: .destructive) { withAnimation(.snappy(duration: 0.2)) { draft.unrelate(page.written) } }
@@ -620,18 +620,30 @@ struct PhoneCard: View {
         }, openAll: {})
     }
 
-    private func pill(_ title: String, _ emblem: Emblem, _ tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if emblem.isShown { EmblemView(emblem, size: 13, style: .plain, quiet: tint) }
-                Text(emblem.caption(title)).font(.system(size: 13)).lineLimit(1)
+    private func pill(_ title: String, _ emblem: Emblem, _ tint: Color, remove: (() -> Void)? = nil, action: @escaping () -> Void) -> some View {
+        HStack(spacing: 4) {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    if emblem.isShown { EmblemView(emblem, size: 13, style: .plain, quiet: tint) }
+                    Text(emblem.caption(title)).font(.system(size: 13)).lineLimit(1)
+                }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .foregroundStyle(tint)
-            .background(Capsule().fill(tint.opacity(0.07)))
+            .buttonStyle(.plain)
+            // Taking it off the note: an x, a tap.
+            if let remove {
+                Button(action: remove) {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(title)")
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.leading, 9)
+        .padding(.trailing, remove == nil ? 9 : 2)
+        .padding(.vertical, remove == nil ? 4 : 0)
+        .foregroundStyle(tint)
+        .background(Capsule().fill(tint.opacity(0.07)))
     }
 
     /// A folded card: its ring or icon, what it is called, and how it goes on — three lines of it.

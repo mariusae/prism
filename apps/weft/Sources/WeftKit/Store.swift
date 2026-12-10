@@ -544,6 +544,8 @@ public final class GraphStore {
         public let title: String
         public let emblem: Emblem
         public var id: String { written }
+        /// A day the note is stamped with — new notes are, with the day they are made.
+        public var isDay: Bool { Days.shown(name) != name }
     }
 
     public func related(_ written: [String]) -> [Related] {
@@ -1026,6 +1028,8 @@ public final class GraphStore {
         if let home = river.name { setHome(home, of: path, title: name) }
         // Made in a topic's river: it is of the topic, and so stays in its river.
         if let topic = topic(of: river) { draft(path: path, title: name).relate(Prism.linkName(path: topic) ?? topic) }
+        // Stamped with the day it is made: its day lists it. The pill's x takes it off.
+        draft(path: path, title: name).stamp(Days.name(Date()))
         river.open(card, after: river.selected)
         if said == nil, written == nil { river.writing = card.id }
         rememberRivers()
@@ -1544,6 +1548,8 @@ public final class GraphStore {
     @discardableResult
     public func newPage(title: String) -> Card? {
         guard let path = try? engine.createNote(title: title) else { return nil }
+        // Stamped with the day it is made: its day lists it. The pill's x takes it off.
+        draft(path: path, title: title).stamp(Days.name(Date()))
         let card = Card(path: path, title: title)
         river.open(card, after: river.selected)
         river.writing = card.id
