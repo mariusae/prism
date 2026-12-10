@@ -176,7 +176,6 @@ public struct WeftMacApp: App {
                 Button("Forward") { withAnimation(.snappy(duration: 0.24)) { store?.goForward() } }.keyboardShortcut("]").disabled(store?.canGoForward != true)
                 Divider()
                 Button("Today") { today() }.keyboardShortcut("d")
-                Button("Make Pinned and Inbox Rivers…") { convertMarks() }
                 Divider()
                 Button("Archive") {
                     guard let store, let id = store.river.writing ?? store.river.selected, let card = store.river.card(id) else { return NSSound.beep() }
@@ -196,8 +195,6 @@ public struct WeftMacApp: App {
                 Button("Reopen Closed Note") { withAnimation(.snappy(duration: 0.28)) { _ = store?.reopenClosed() } }.keyboardShortcut("t", modifiers: [.command, .shift])
                 Divider()
                 Button("Fold or Unfold Card") { toggleFold() }.keyboardShortcut(.return, modifiers: .control)
-                Button("Fold Card") { fold(true) }.keyboardShortcut(.upArrow, modifiers: [.command, .control])
-                Button("Unfold Card") { fold(false) }.keyboardShortcut(.downArrow, modifiers: [.command, .control])
                 Button("Fold All Cards") { store?.river.setAllFolded(true) }.keyboardShortcut(.upArrow, modifiers: [.command, .control, .option])
                 Button("Unfold All Cards") { store?.river.setAllFolded(false) }.keyboardShortcut(.downArrow, modifiers: [.command, .control, .option])
                 Divider()
@@ -290,20 +287,6 @@ public struct WeftMacApp: App {
         withAnimation(.snappy(duration: 0.28)) { if !store.writeAtTopOfToday(todo: true) { NSSound.beep() } }
     }
 
-    /// Asks first, then makes the notes marked `pinned:` and `inbox:` — as
-    /// Reflect marked them — cards of the Pinned and Inbox rivers, and takes
-    /// those marks, and `wiki:`, out of the notes.
-    private func convertMarks() {
-        guard let store else { return }
-        let alert = NSAlert()
-        alert.messageText = "Make Pinned and Inbox rivers?"
-        alert.informativeText = "Notes marked pinned or inbox in their frontmatter become cards of the saved rivers Pinned and Inbox, and the pinned, inbox and wiki fields are taken out of those notes."
-        alert.addButton(withTitle: "Make Rivers")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        store.convertOldMarks()
-    }
-
     private func today() {
         guard let store else { return }
         withAnimation(.snappy(duration: 0.28)) { store.open(name: QuickOpen.day(Date()), after: store.river.selected) }
@@ -332,11 +315,6 @@ public struct WeftMacApp: App {
     private func closeTab() {
         guard let store else { return NSApp.keyWindow?.performClose(nil) ?? () }
         if store.rivers.count > 1 { store.closeRiver(at: store.currentRiver) } else { NSApp.keyWindow?.performClose(nil) }
-    }
-
-    private func fold(_ folded: Bool) {
-        guard let river = store?.river, let selected = river.selected, let card = river.card(selected), card.folded != folded else { return }
-        withAnimation(.snappy(duration: 0.22)) { river.toggleFold(selected) }
     }
 
     /// To-do or not: the rows being written in; or, with no card written in, the
