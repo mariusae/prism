@@ -3,8 +3,8 @@ import Prism
 import XCTest
 @testable import WeftKit
 
-/// A note's home river: `river:` in its frontmatter, given where it is
-/// made or first saved, carried when it is moved, and gone to with ⌘.
+/// A note's river: the saved river that holds it — nothing in the note —
+/// gone to with ⌘ from anywhere.
 @MainActor
 final class HomeRiverTests: XCTestCase {
     private func graph() throws -> (URL, GraphStore) {
@@ -28,7 +28,7 @@ final class HomeRiverTests: XCTestCase {
         store.rename(store.river, to: "Work")
         store.save(store.river)
         XCTAssertEqual(store.home(of: plan.path), "Work")
-        XCTAssert(file(folder, plan.path).contains("river: Work"), file(folder, plan.path))
+        XCTAssertFalse(file(folder, plan.path).contains("river:"), file(folder, plan.path))
 
         // Moved to another saved river: its home goes with it.
         let work = store.river
@@ -42,7 +42,6 @@ final class HomeRiverTests: XCTestCase {
         // Its river renamed: its home is called by the new name.
         store.rename(other, to: "Someday")
         XCTAssertEqual(store.home(of: plan.path), "Someday")
-        XCTAssert(file(folder, plan.path).contains("river: Someday"), file(folder, plan.path))
     }
 
     func testANoteMadeInASavedRiverHasItAsHomeAndIsGoneToThere() throws {
@@ -52,16 +51,21 @@ final class HomeRiverTests: XCTestCase {
         store.save(store.river)
         let made = try XCTUnwrap(store.newNote(saying: "a thought"))
         XCTAssertEqual(store.home(of: made.path), "Inbox")
-        XCTAssert(file(folder, made.path).contains("river: Inbox"), file(folder, made.path))
+        XCTAssertFalse(file(folder, made.path).contains("river:"), file(folder, made.path))
 
-        // Closed, then gone to from another river: its home is opened, the note shown in it.
+        // Gone to from another river, the tab of it closed: its river is opened, the note shown in it.
         let inbox = store.river
-        inbox.close(made.id)
         store.save(inbox)
         store.newRiver()
+        store.closeRiver(at: store.rivers.firstIndex { $0 === inbox }!)
         XCTAssertNil(store.openPlace(of: made.path))
         XCTAssertTrue(store.goToNote(path: made.path, title: made.title))
         XCTAssertEqual(store.river.name, "Inbox")
         XCTAssertNotNil(store.river.all.first { $0.path == made.path })
+
+        // Closed out of it: in no river, and so gone to nowhere.
+        store.river.close(store.river.all.first { $0.path == made.path }!.id)
+        store.save(store.river)
+        XCTAssertNil(store.home(of: made.path))
     }
 }

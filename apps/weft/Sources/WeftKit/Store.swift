@@ -149,7 +149,6 @@ public final class GraphStore {
     public private(set) var icons: [String: String] = [:]
     public private(set) var colors: [String: String] = [:]
     /// Each note's home: the saved river it belongs in, `river:` in its frontmatter.
-    @ObservationIgnored private var homes: [String: String] = [:]
     /// The rivers saved in the graph, as the sidebar lists them.
     public private(set) var savedRivers: [SavedRiverInfo] = []
     /// The notes archived, by path: read with the index.
@@ -486,8 +485,6 @@ public final class GraphStore {
         if newIcons != icons { icons = newIcons }
         if newColors != colors { colors = newColors }
         if newArchived != archived { archived = newArchived }
-        let newHomes = (try? engine.fieldValues(key: "river")) ?? homes
-        if newHomes != homes { homes = newHomes }
         refreshSavedRivers()
         if linksDiffer { linkRevision += 1 }
     }
@@ -784,7 +781,11 @@ public final class GraphStore {
     /// The path a name in a river's file leads to — or, for a page not
     /// written yet, where it would be kept.
     func path(named name: String) -> String {
-        resolve(name)?.path ?? engine.pathForTitle(title: name)
+        if let found = resolve(name)?.path { return found }
+        // A note just made, not yet indexed: rivers keep its file's own name.
+        let own = "notes/\(name).md"
+        if FileManager.default.fileExists(atPath: root.appendingPathComponent(own).path) { return own }
+        return engine.pathForTitle(title: name)
     }
 
     /// A name as rivers keep it: the own name of the page it leads to. A
@@ -911,28 +912,21 @@ public final class GraphStore {
 
     // MARK: - Home rivers
 
-    /// The saved river a note belongs in — `river:` in its frontmatter —
-    /// if that river is still there. Given it when it is made in a saved
-    /// river, or when the river it is in is named and it had none; moved
-    /// with it from river to river.
+    /// The saved river a note is in: the first, in the sidebar's order, that
+    /// holds it — Pinned and Inbox last. Nothing in the note says so; a
+    /// river is what it holds.
     public func home(of path: String) -> String? {
-        let named = openDraft(path: path).map { $0.home } ?? homes[path]
-        guard let name = named?.trimmingCharacters(in: .whitespaces), !name.isEmpty, savedRivers.contains(where: { $0.name == name }) || rivers.contains(where: { $0.name == name }) else { return nil }
-        return name
+        guard homes(path) else { return nil }
+        // Saved, in the sidebar's order; then any named in a tab and not saved yet.
+        let saved = savedRivers.map(\.name)
+        let names = saved + rivers.compactMap(\.name).filter { !saved.contains($0) }
+        let ordered = names.filter { $0 != Self.pinnedRiver && $0 != Self.inboxRiver } + names.filter { $0 == Self.pinnedRiver || $0 == Self.inboxRiver }
+        return ordered.first { isIn($0, path: path) }
     }
 
     /// Whether a note is one to have a home: not a day's or a week's page, nor a river's own file.
     private func homes(_ path: String) -> Bool {
         NotePath.isNote(path) && !path.hasPrefix("daily/") && !path.hasPrefix("weekly/") && Self.riverName(path) == nil
-    }
-
-    /// Gives a note a home, or — with none — takes it away.
-    func setHome(_ name: String?, of path: String, title: String) {
-        guard homes(path) else { return }
-        let draft = draft(path: path, title: title)
-        guard draft.home != name else { return }
-        draft.home = name
-        if let name { homes[path] = name } else { homes[path] = nil }
     }
 
     /// Goes to a note in its river: where it is already open, else in its
@@ -984,8 +978,6 @@ public final class GraphStore {
         // Or it is written already — pasted — and is as it was written.
         guard (try? engine.write(path: path, content: written ?? said.map { "- \($0)\n" } ?? "")) != nil else { return nil }
         let card = Card(path: path, title: name)
-        // Made in a saved river: that river is its home.
-        if let home = river.name { setHome(home, of: path, title: name) }
         // Made in a topic's river: it is of the topic, and so stays in its river.
         if let topic = topic(of: river) { draft(path: path, title: name).relate(Prism.linkName(path: topic) ?? topic) }
         // Stamped with the day it is made: its day lists it. The pill's x takes it off.
@@ -1161,17 +1153,8 @@ public final class GraphStore {
             if let new, let kept = (try? engine.river(name: old)) ?? nil { _ = try? engine.saveRiver(name: new, river: kept) }
             _ = try? engine.deleteRiver(name: old)
             savedRivers.removeAll { $0.name == old }
-            // Its notes' home is called by its new name — or, unsaved, they have none.
-            let at = Set(homes.filter { $0.value == old }.keys).union(river.cards.filter { openDraft(path: $0.path)?.home == old }.map(\.path))
-            for path in at { setHome(new, of: path, title: river.cards.first { $0.path == path }?.title ?? Prism.linkName(path: path) ?? path) }
         }
         river.name = new
-        // Named, and so saved: its notes that have no home have it as theirs.
-        if let new {
-            for card in river.cards where card.focus == nil && home(of: card.path) == nil {
-                setHome(new, of: card.path, title: card.title)
-            }
-        }
         rememberRivers()
     }
 
@@ -2456,18 +2439,6 @@ public final class PageDraft {
             editor.setField(key: key, value: values[0])
         }
         changed()
-    }
-
-    /// The saved river the note belongs in: `river:`.
-    public var home: String? {
-        get {
-            _ = revision
-            return editor.field(key: "river")
-        }
-        set {
-            setField("river", values: newValue.map { [$0] } ?? [])
-            saveNow()
-        }
     }
 
     /// What the page was given to be shown by: `icon:`, `color:`.
