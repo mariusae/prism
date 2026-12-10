@@ -291,9 +291,8 @@ public struct WeftMacApp: App {
     /// A new note that is a thing to do: its ring before its first words.
     private func newToDo() {
         guard let store else { return }
-        withAnimation(.snappy(duration: 0.28)) {
-            if let card = store.newNote() { store.draft(path: card.path, title: card.title).setTask(.todo) }
-        }
+        // One kind of to-do: a ticked box, `- [ ]`, at the top of today.
+        withAnimation(.snappy(duration: 0.28)) { if !store.writeAtTopOfToday(todo: true) { NSSound.beep() } }
     }
 
     /// Asks first, then makes the notes marked `pinned:` and `inbox:` — as
@@ -355,7 +354,9 @@ public struct WeftMacApp: App {
         guard let store, let id = store.river.selected, let card = store.river.card(id), !NotePath.isDay(card.path) else { return NSSound.beep() }
         let draft = store.draft(path: card.path, title: card.title)
         guard draft.exists else { return NSSound.beep() }
-        withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .none ? .todo : .none) }
+        // A note is no longer made a to-do; one made so before is ticked off, or opened again.
+        guard draft.task != .none else { return NSSound.beep() }
+        withAnimation(.snappy(duration: 0.2)) { draft.setTask(draft.task == .todo ? .done : .todo) }
     }
 
     /// The first line of the card chosen — the one being written in, if one is — made its title.

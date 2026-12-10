@@ -648,13 +648,6 @@ struct PhoneCard: View {
                 drawerButton("chevron.backward.circle", "The Day Before") { step(-1) }
                 drawerButton("chevron.forward.circle", "The Day After") { step(1) }
             }
-            if river.query != nil {
-                if river.isFound(card.id) {
-                    drawerButton("pin.circle", "Keep at Top") { withAnimation(.snappy(duration: 0.28)) { river.hold(card.id) }; store.rememberRivers() }
-                } else {
-                    drawerButton("arrow.uturn.down.circle", "Release to Query") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
-                }
-            }
             moreButton
             drawerButton("xmark.circle", "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
         }
@@ -742,12 +735,12 @@ struct PhoneCard: View {
         // What the note is.
         if draft.exists, !isDay {
             Section {
+                // A note made a to-do before there was one kind of to-do: still ticked off here.
                 switch draft.task {
-                case .none: Button("Make a To-Do", systemImage: "circle") { draft.setTask(.todo) }
+                case .none: EmptyView()
                 case .todo: Button("Mark Done", systemImage: "checkmark.circle") { draft.setTask(.done) }
                 case .done: Button("Mark Not Done", systemImage: "circle") { draft.setTask(.todo) }
                 }
-                if draft.task != .none { Button("No Longer a To-Do", systemImage: "circle.slash") { draft.setTask(.none) } }
                 // Pin is in the row of three when there is nothing to read.
                 if canRead { Button(store.isPinned(card.path) ? "Unpin" : "Pin", systemImage: store.isPinned(card.path) ? "pin.slash" : "pin") { store.togglePinned(path: card.path, title: draft.title) } }
                 Button(store.isInInbox(card.path) ? "Out of the Inbox" : "Add to Inbox", systemImage: store.isInInbox(card.path) ? "tray.and.arrow.up" : "tray.and.arrow.down") { store.toggleInbox(path: card.path, title: draft.title) }
@@ -760,7 +753,6 @@ struct PhoneCard: View {
         }
         // How it is shown.
         Section {
-            ShowAsMenu(draft: draft)
             Button(card.folded ? "Unfold" : "Fold", systemImage: card.folded ? "chevron.down" : "chevron.right") { fold() }
             // Writing in it, however it is filled: a note that is all pictures, or cards, has no words to touch.
             if !isWriting {
@@ -775,24 +767,10 @@ struct PhoneCard: View {
             if !isDay { Button(isUntitled ? "Add Title…" : "Rename…", systemImage: "character.cursor.ibeam") { startRenaming() } }
             if isUntitled, !draft.isBlank { Button("Make First Line the Title", systemImage: "arrow.up") { withAnimation(.snappy(duration: 0.22)) { _ = draft.titleByFirstLine() } } }
             if draft.exists { Button("Icon and Colour…", systemImage: "paintpalette") { choosesLook = true } }
-            if draft.exists { Button("Add Tag…", systemImage: "number") { addsTag = true } }
-            // Linked to today in its frontmatter: today's page lists it.
-            if !isDay {
-                let today = Days.name(Date())
-                Button(draft.isStamped(today) ? "Stamped with Today" : "Stamp with Today", systemImage: "calendar.badge.plus") { draft.stamp(today) }
-                    .disabled(draft.isStamped(today))
-                Button("Stamp with Day…", systemImage: "calendar") { stampsDay = true }
-            }
-            if draft.exists { Button("Link to Note…", systemImage: "link") { linksNote = true } }
         }
         // Where it is.
         Section {
             if river.query == nil || !river.isFound(card.id) { MoveToRiverMenu(store: store, river: river, ids: [card.id]) }
-            let pinned = river.card(card.id)?.pinned == true
-            Button(pinned ? "Stop Keeping at Top" : "Keep at Top of River", systemImage: pinned ? "arrow.down.to.line" : "arrow.up.to.line.compact") {
-                withAnimation(.snappy(duration: 0.28)) { river.togglePin(card.id) }
-                store.rememberRivers()
-            }
             Button("Move to Top", systemImage: "arrow.up.to.line") {
                 withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: 0) }
                 store.rememberRivers()
@@ -801,23 +779,14 @@ struct PhoneCard: View {
                 withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: river.cards.count - 1) }
                 store.rememberRivers()
             }
-            if river.query != nil {
-                if river.isFound(card.id) {
-                    Button("Keep at Top", systemImage: "pin.circle") { withAnimation(.snappy(duration: 0.28)) { river.hold(card.id) }; store.rememberRivers() }
-                } else {
-                    Button("Release to Query", systemImage: "arrow.uturn.down.circle") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
-                }
-            }
         }
         // Out of Weft.
         Section {
             Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = "[[\(store.linkName(path: card.path, title: draft.title))]]" }
-            if canRead || draft.exists && !isDay { Button("Copy Contents", systemImage: "doc.on.doc") { UIPasteboard.general.string = draft.markdown } }
         }
         // Put away.
         Section {
-            Button(river.isFound(card.id) ? "Remove from River" : "Close", systemImage: "xmark") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
-            Button("Close Others", systemImage: "rectangle.stack.badge.minus") { withAnimation(.snappy(duration: 0.28)) { store.closeAll(in: river, but: card.id) } }
+            Button("Close", systemImage: "xmark") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
         }
         if draft.exists {
             Button("Delete Note", systemImage: "trash", role: .destructive) { withAnimation(.snappy(duration: 0.28)) { store.delete(card.id, in: river) } }
