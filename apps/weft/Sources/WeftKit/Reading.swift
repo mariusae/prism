@@ -117,35 +117,16 @@ public struct ReaderSource: Hashable, Sendable {
     }
 }
 
-/// The reading queue: the inbox's notes with something to read, one at a
-/// time, the oldest first — each done with, or put off, before the next.
-///
-/// Nothing of its own marks a note as in it. A note is in the queue while
-/// it is in the inbox (`inbox: true`), has something to read — a page it
-/// links to, a PDF it holds — and is not put off. Put off, its
-/// frontmatter says till when: `snoozed_until: 2026-10-28T08:00`, this
-/// device's own time.
+/// The reading queue: the Inbox river's notes with something to read, in
+/// the river's order, one at a time — each done with, or put off, before
+/// the next. Done with, a note leaves the Inbox; put off, it leaves it
+/// till a day, and comes back at its head then (Move to River on a Date).
 public enum ReadingQueue {
-    /// The frontmatter key a note is put off by: when it comes back.
-    public static let snoozeKey = "snoozed_until"
-
-    /// When a note is put off till, as its field says: nil, not put off.
-    public static func until(_ written: String?) -> Date? {
-        guard let written = written?.trimmingCharacters(in: CharacterSet(charactersIn: "\"' ")) else { return nil }
-        return stamp.date(from: written) ?? day.date(from: written)
-    }
-
-    /// A time as the frontmatter has it.
-    public static func written(_ date: Date) -> String { stamp.string(from: date) }
-
-    /// When a note comes back, as said: "today at 18:00", "tomorrow at
-    /// 8:00", "on Saturday at 9:00", "on November 27 at 8:00".
+    /// When a day's note comes back, as said: "tomorrow", "on Saturday", "on November 27".
     public static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDate(date, inSameDayAs: now) { return "today at \(time)" }
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow at \(time)" }
-        if date.timeIntervalSince(now) < 6 * 86400 { return "on \(date.formatted(.dateTime.weekday(.wide))) at \(time)" }
-        return "on \(date.formatted(.dateTime.month(.wide).day())) at \(time)"
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) { return "tomorrow" }
+        if date.timeIntervalSince(now) < 6 * 86400 { return "on \(date.formatted(.dateTime.weekday(.wide)))" }
+        return "on \(date.formatted(.dateTime.month(.wide).day()))"
     }
 
     /// What is said with nothing left to read.
@@ -153,23 +134,12 @@ public enum ReadingQueue {
         next.map { "Notes put off come back, the first \(when($0))." } ?? "The inbox has no links left to read."
     }
 
-    private static let stamp = formatter("yyyy-MM-dd'T'HH:mm")
-    private static let day = formatter("yyyy-MM-dd")
-
-    private static func formatter(_ format: String) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = format
-        return formatter
-    }
-
     /// How long it is put off for.
     public enum Snooze: CaseIterable, Sendable {
-        case laterToday, tomorrow, weekend, nextWeek, nextMonth
+        case tomorrow, weekend, nextWeek, nextMonth
 
         public var title: String {
             switch self {
-            case .laterToday: return "Later Today"
             case .tomorrow: return "Tomorrow"
             case .weekend: return "This Weekend"
             case .nextWeek: return "Next Week"
@@ -179,7 +149,6 @@ public enum ReadingQueue {
 
         public var symbol: String {
             switch self {
-            case .laterToday: return "clock"
             case .tomorrow: return "sunrise"
             case .weekend: return "sofa"
             case .nextWeek: return "calendar"
@@ -187,13 +156,11 @@ public enum ReadingQueue {
             }
         }
 
-        /// When it comes back: in three hours; the next morning; Saturday's,
-        /// or Monday's, morning; a month on, in the morning.
+        /// The day it comes back: tomorrow; Saturday; Monday; a month on.
         public func until(from now: Date, calendar: Calendar = .current) -> Date {
             func morning(_ date: Date, hour: Int = 8) -> Date { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: date) ?? date }
             func next(weekday: Int) -> Date { calendar.nextDate(after: now, matching: DateComponents(weekday: weekday), matchingPolicy: .nextTime) ?? now }
             switch self {
-            case .laterToday: return now.addingTimeInterval(3 * 3600)
             case .tomorrow: return morning(calendar.date(byAdding: .day, value: 1, to: now) ?? now)
             case .weekend: return morning(next(weekday: 7), hour: 9)
             case .nextWeek: return morning(next(weekday: 2))
@@ -309,52 +276,36 @@ extension GraphStore {
         text(of: path).map { ReaderSource.all(in: $0, root: root) } ?? []
     }
 
-    /// The notes saved to read — in the inbox, with something to read, not
-    /// put off — oldest first; and when the next one put off comes back.
-    /// A note's age is the day it was saved, the first day that links to
-    /// it; else when it last changed.
-    public func readingQueue(now: Date = Date()) -> (pages: [PageInfo], next: Date?) {
-        let inbox = (try? engine.runQuery(body: "in: Inbox\nis not: day\nis not: week\nlimit: 1000", this: nil).pages) ?? []
-        let snoozed = (try? engine.fieldValues(key: ReadingQueue.snoozeKey)) ?? [:]
-        var items: [(page: PageInfo, saved: Date)] = []
-        var next: Date?
-        for page in inbox where GraphStore.riverName(page.path) == nil {
-            let open = openDraft(path: page.path)
-            // The note's own word, where it is open: one done with a moment ago is out.
-            if !isInInbox(page.path) { continue }
-            guard let text = text(of: page.path), ReaderSource.any(in: text, root: root) else { continue }
-            let until = ReadingQueue.until(open.map { $0.editor.field(key: ReadingQueue.snoozeKey) } ?? snoozed[page.path])
-            if let until, until > now {
-                next = min(next ?? until, until)
-                continue
-            }
-            let days = ((try? engine.backlinks(path: page.path)) ?? []).compactMap { link -> Date? in
-                guard link.source.hasPrefix("daily/") else { return nil }
-                return ReadingQueue.until(String(link.source.dropFirst(6).dropLast(3)))
-            }
-            items.append((page, days.min() ?? Date(timeIntervalSince1970: TimeInterval(page.modified ?? 0))))
+    /// The notes saved to read — the Inbox river's, with something to read —
+    /// in the river's order; and the day the next one put off comes back.
+    public func readingQueue() -> (pages: [PageInfo], next: Date?) {
+        var pages: [PageInfo] = []
+        for path in members(of: Self.inboxRiver) where GraphStore.riverName(path) == nil && !path.hasPrefix("daily/") {
+            guard let text = text(of: path), ReaderSource.any(in: text, root: root), let page = (try? engine.page(path: path)) ?? nil else { continue }
+            pages.append(page)
         }
-        items.sort { $0.saved != $1.saved ? $0.saved < $1.saved : $0.page.path < $1.page.path }
-        return (items.map(\.page), next)
+        let back = ((try? engine.fieldValues(key: Self.returnsToKey)) ?? [:]).filter { $0.value == Self.inboxRiver }.keys
+        let days = ((try? engine.fieldValues(key: Self.returnsKey)) ?? [:]).filter { back.contains($0.key) }.values
+        let next = days.compactMap { Days.date($0) }.min()
+        return (pages, next)
     }
 
-    /// Read, or put off: out of the queue — out of the inbox — or back in
-    /// it later. Done at once, and for a moment to be undone.
+    /// Read, or put off: out of the Inbox now — done with, or to come back
+    /// to its head on a day. Done at once, and for a moment to be undone.
     public func finishReading(path: String, title: String, snooze: ReadingQueue.Snooze? = nil) {
         let draft = draft(path: path, title: title)
-        let was = draft.editor.field(key: ReadingQueue.snoozeKey)
+        setIn(Self.inboxRiver, path: path, title: title, false)
         if let snooze {
-            draft.setField(ReadingQueue.snoozeKey, values: [ReadingQueue.written(snooze.until(from: Date()))])
-        } else {
-            setIn(Self.inboxRiver, path: path, title: title, false)
-            draft.setField(ReadingQueue.snoozeKey, values: [])
+            draft.setField(Self.returnsKey, values: [Days.name(snooze.until(from: Date()))])
+            draft.setField(Self.returnsToKey, values: [Self.inboxRiver])
         }
         draft.saveNow()
         undoable("\(snooze == nil ? "Done with" : "Put off") “\(draft.label)”") { [weak self] in
             guard let self else { return }
             let draft = self.draft(path: path, title: title)
-            if snooze == nil { self.setIn(Self.inboxRiver, path: path, title: title, true) }
-            draft.setField(ReadingQueue.snoozeKey, values: was.map { [$0] } ?? [])
+            self.setIn(Self.inboxRiver, path: path, title: title, true)
+            draft.setField(Self.returnsKey, values: [])
+            draft.setField(Self.returnsToKey, values: [])
             draft.saveNow()
         }
     }

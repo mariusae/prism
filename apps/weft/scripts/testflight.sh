@@ -1,8 +1,7 @@
 #!/bin/zsh
-# Archives Weft and Weft Reader for the iPhone and iPad and uploads them to
-# App Store Connect, for TestFlight: both, under one build number, or one
-# of them with `--app Weft` or `--app WeftReader`. `--export` makes the
-# .ipa files in build/testflight/ instead, uploading nothing.
+# Archives Weft for the iPhone and iPad and uploads it to App Store
+# Connect, for TestFlight. `--export` makes the .ipa file in
+# build/testflight/ instead, uploading nothing.
 #
 # Signed as Xcode signs: automatically, with the team's certificates, made
 # as needed — by the account Xcode is signed in to (Settings → Accounts), or
@@ -22,25 +21,24 @@
 # To Apple, Weft is the app it has always been: the same bundle identifier
 # (org.mutable.weft), team, entitlements, Info.plist and icon as the Weft
 # it replaces, so it goes to the same App Store Connect record and the
-# same TestFlight testers, as the next build. Weft Reader is its own
-# record (org.mutable.weft.reader).
+# same TestFlight testers, as the next build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 destination=upload
 again=
-apps=(Weft WeftReader)
+apps=(Weft)
 while (( $# )); do
   case $1 in
     --export) destination=export ;;
     --archive) again=${2:?--archive needs the path of an .xcarchive}; shift ;;
     --app)
       case ${2:-} in
-        Weft|WeftReader) apps=($2) ;;
-        *) echo "--app is Weft or WeftReader" >&2; exit 2 ;;
+        Weft) apps=($2) ;;
+        *) echo "--app is Weft" >&2; exit 2 ;;
       esac
       shift ;;
-    *) echo "usage: testflight.sh [--app Weft|WeftReader] [--export] [--archive build/testflight/<App>-<build>.xcarchive]" >&2; exit 2 ;;
+    *) echo "usage: testflight.sh [--app Weft] [--export] [--archive build/testflight/<App>-<build>.xcarchive]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -52,7 +50,7 @@ out=build/testflight
 if [[ -n $again ]]; then
   again=${again:A}
   [[ -d $again ]] || { echo "No archive at $again." >&2; exit 1; }
-  # The archive's name says which app it is, and its build: WeftReader-20261108.1530.
+  # The archive's name says which app it is, and its build: Weft-20261108.1530.
   name=${again:t:r}
   apps=(${name%%-*})
   build=${name#*-}

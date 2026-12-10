@@ -224,20 +224,19 @@ final class PhoneFeaturesTests: XCTestCase {
     func testReadingQueue() throws {
         try write("notes/a-page.md", Self.link)
         try write("notes/older.md", "# Older\n\n- [read me](https://example.com/older)\n")
-        try write("notes/put-off.md", "---\nsnoozed_until: 2999-01-01T08:00\n---\n\n# Put Off\n\n- https://example.com/later\n")
-        try write("notes/came-back.md", "---\nsnoozed_until: 2020-01-01T08:00\n---\n\n# Came Back\n\n- https://example.com/back\n")
+        try write("notes/put-off.md", "---\nreturns: 2999-01-01\nreturns_to: Inbox\n---\n\n# Put Off\n\n- https://example.com/later\n")
+        try write("notes/came-back.md", "# Came Back\n\n- https://example.com/back\n")
         try write("notes/no-link.md", "# No Link\n\n- nothing to read\n")
         try write("notes/not-inbox.md", "# Not Inbox\n\n- https://example.com/elsewhere\n")
         try write("daily/2020-05-05.md", "- [[Links]]\n  - [[Older]]\n")
         // The Inbox: a saved river of what is waiting to be read.
-        try write("rivers/Inbox.md", "- [[a-page]]\n- [[older]]\n- [[put-off]]\n- [[came-back]]\n- [[no-link]]\n")
+        try write("rivers/Inbox.md", "- [[a-page]]\n- [[older]]\n- [[came-back]]\n- [[no-link]]\n")
         let store = try GraphStore(root: folder)
         defer { store.close() }
         var queue = store.readingQueue()
-        XCTAssertEqual(Set(queue.pages.map(\.title)), ["A Page", "Older", "Came Back"])
-        // Oldest first: the one a day long ago links to.
-        XCTAssertEqual(queue.pages.first?.title, "Older")
-        XCTAssertEqual(queue.next.map(ReadingQueue.written), "2999-01-01T08:00")
+        // In the Inbox river's order; the one put off is away, and said to come back.
+        XCTAssertEqual(queue.pages.map(\.title), ["A Page", "Older", "Came Back"])
+        XCTAssertEqual(queue.next.map(Days.name), "2999-01-01")
         XCTAssertEqual(store.sources(path: "notes/a-page.md").map(\.address), ["https://example.com/a-page"])
 
         // Done with: out of the Inbox river, the note as it was; undone, back.
@@ -251,17 +250,17 @@ final class PhoneFeaturesTests: XCTestCase {
         XCTAssertTrue(store.isInInbox("notes/a-page.md"))
         XCTAssertTrue(store.readingQueue().pages.contains { $0.title == "A Page" })
 
-        // Put off: still in the inbox, with when it comes back.
+        // Put off: out of the Inbox till tomorrow, when it comes back to its head.
         store.finishReading(path: "notes/older.md", title: "Older", snooze: .tomorrow)
         file = try String(contentsOf: folder.appendingPathComponent("notes/older.md"), encoding: .utf8)
-        XCTAssertTrue(store.isInInbox("notes/older.md"))
-        XCTAssertNotNil(file.range(of: #"snoozed_until: "?\d{4}-\d\d-\d\dT08:00"#, options: .regularExpression), file)
+        XCTAssertFalse(store.isInInbox("notes/older.md"))
+        XCTAssertTrue(file.contains("returns: \(Days.name(Date().addingTimeInterval(86400)))") && file.contains("returns_to: Inbox"), file)
+        store.engine.settle()
         queue = store.readingQueue()
         XCTAssertFalse(queue.pages.contains { $0.title == "Older" })
-        XCTAssertTrue(queue.next! < Date().addingTimeInterval(2 * 86400))
-        // As the index has it too, once it has been read again.
-        store.engine.settle()
-        XCTAssertNotNil(ReadingQueue.until(try store.engine.fieldValues(key: ReadingQueue.snoozeKey)["notes/older.md"]))
+        XCTAssertEqual(queue.next.map(Days.name), Days.name(Date().addingTimeInterval(86400)))
+        store.bringBackDue(now: Date().addingTimeInterval(86400))
+        XCTAssertEqual(store.readingQueue().pages.first?.title, "Older")
 
         // A passage highlighted is written into the note.
         store.highlight("Worth keeping.", of: "https://example.com/a-page", in: "notes/a-page.md")
@@ -274,7 +273,6 @@ final class PhoneFeaturesTests: XCTestCase {
         // A Tuesday, at noon.
         let now = calendar.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 12))!
         let said = { (snooze: ReadingQueue.Snooze) -> DateComponents in calendar.dateComponents([.month, .day, .hour], from: snooze.until(from: now, calendar: calendar)) }
-        XCTAssertEqual(said(.laterToday), DateComponents(month: 11, day: 10, hour: 15))
         XCTAssertEqual(said(.tomorrow), DateComponents(month: 11, day: 11, hour: 8))
         XCTAssertEqual(said(.weekend), DateComponents(month: 11, day: 14, hour: 9))
         XCTAssertEqual(said(.nextWeek), DateComponents(month: 11, day: 16, hour: 8))

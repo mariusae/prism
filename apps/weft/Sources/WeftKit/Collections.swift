@@ -9,9 +9,9 @@ import SwiftUI
 ///   rivers, `rivers/Pinned.md` and `rivers/Inbox.md` — a note pinned is a
 ///   card of the one, a page shared to read a card of the other.
 /// - **States** are where a note is in its life, and change how it is
-///   treated everywhere: `task: todo | done`, `snoozed_until:`, and
-///   `archived: true` — kept as it is, out of the way: dimmed, found
-///   after the rest, left out of queries unless they ask.
+///   treated everywhere: `task: todo | done`, `returns:` (away from a
+///   river till a day), and `archived: true` — kept as it is, out of the
+///   way: dimmed, found after the rest, left out of queries unless they ask.
 extension GraphStore {
     /// The saved river a note is pinned by being in.
     public static let pinnedRiver = "Pinned"

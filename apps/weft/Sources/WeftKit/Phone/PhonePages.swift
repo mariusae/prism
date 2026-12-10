@@ -6,7 +6,7 @@ import SwiftUI
 import UIKit
 
 /// The start page — the phone's sidebar and ⌘K at once. With nothing
-/// typed: Today, Inbox, Pinned and Reading, then the rivers in the order
+/// typed: Today, Inbox and Pinned, then the rivers in the order
 /// they are dragged into on the Mac, then what was written last. At its
 /// foot, where the thumb is, the field that finds a note or names a new
 /// one; `#tag` lists a tag's notes, `is:task` what is to do.
@@ -17,16 +17,11 @@ struct StartPage: View {
     @Environment(\.dismiss) private var dismiss
     /// What the page opens with typed — "is:task", from the to-dos widget.
     static let seedKey = "WeftStartSeed"
-    /// The reading queue, shown in place of the rest.
-    @State private var reads = false
-    @State private var reading: [PageInfo] = []
     @State private var typed = ""
     @State private var pages: [PageInfo] = []
     @State private var tasks: [TaskInfo] = []
     @State private var names: [PageInfo] = []
     @State private var hits: [SearchHit] = []
-    /// When the next note put off from reading comes back.
-    @State private var nextToRead: Date?
     @FocusState private var typing: Bool
 
     private var tag: String? { asked.hasPrefix("#") ? String(asked.dropFirst()).trimmingCharacters(in: .whitespaces) : nil }
@@ -38,10 +33,10 @@ struct StartPage: View {
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if !asked.isEmpty { finding } else if reads { readingList } else { home }
+                    if !asked.isEmpty { finding } else { home }
                 }
                 // Each its own list: a row of one is never kept to stand for a row of another.
-                .id(asked.isEmpty ? (reads ? "reading" : "home") : "finding")
+                .id(asked.isEmpty ? "home" : "finding")
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
@@ -94,9 +89,6 @@ struct StartPage: View {
         ForEach(Self.first, id: \.self) { name in
             if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
         }
-        listRow("Reading", Emblem(symbol: "doc.richtext"), detail: reading.isEmpty ? nil : "\(reading.count)") {
-            withAnimation(.snappy(duration: 0.2)) { reads = true }
-        }
         let others = store.savedRivers.filter { !Self.first.contains($0.name) }
         heading("Rivers")
         ForEach(others) { saved in riverRow(saved) }
@@ -145,25 +137,6 @@ struct StartPage: View {
         }
         .buttonStyle(.plain)
     }
-
-    /// The reading queue: the inbox's notes with a page to read, oldest first.
-    @ViewBuilder private var readingList: some View {
-        Button { withAnimation(.snappy(duration: 0.2)) { reads = false } } label: {
-            Label("Reading", systemImage: "chevron.backward").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.inkAccent)
-                .padding(.horizontal, 8).padding(.vertical, 8)
-        }
-        .buttonStyle(.plain)
-        ForEach(reading, id: \.path) { page in readingRow(page) }
-        if reading.isEmpty {
-            VStack(spacing: 4) {
-                Text("All read").foregroundStyle(Color.inkSecondary)
-                Text(ReadingQueue.restDetail(next: nextToRead)).font(.caption).foregroundStyle(Color.inkFaint).multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 60)
-        }
-    }
-
     private func taskRow(_ task: TaskInfo) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Button { _ = try? store.engine.setTask(path: task.path, row: task.row, text: task.text, done: true); find() } label: {
@@ -206,55 +179,6 @@ struct StartPage: View {
         }
         .buttonStyle(.plain)
     }
-
-    /// A note saved to read: tapped, its card is opened and its page read
-    /// over the river. Swiped aside, or held: done with, or put off.
-    private func readingRow(_ page: PageInfo) -> some View {
-        Button { read(page) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                EmblemView(Emblem(symbol: "doc.richtext"), size: 24, style: .plain, quiet: Color.inkSecondary)
-                    .frame(width: 28)
-                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-                Text(GraphStore.shown(page)).font(.system(size: 17)).lineLimit(2).multilineTextAlignment(.leading)
-                Spacer(minLength: 8)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.inkPage)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("Done", systemImage: "checkmark") { finish(page, nil) }
-            Menu("Later", systemImage: "clock") {
-                ForEach(ReadingQueue.Snooze.allCases, id: \.self) { snooze in
-                    Button(snooze.title, systemImage: snooze.symbol) { finish(page, snooze) }
-                }
-            }
-        }
-        .modifier(CardSwipe(leading: [], trailing: [
-            SwipeAction(name: "Done", symbol: "checkmark", tint: .green) { finish(page, nil) },
-            SwipeAction(name: "Later", symbol: "clock", tint: .orange) { finish(page, .tomorrow) },
-        ], enabled: true))
-    }
-
-    private func read(_ page: PageInfo) {
-        let river = store.river
-        withAnimation(.snappy(duration: 0.28)) { store.show(path: page.path, title: page.title, after: river.selected) }
-        dismiss()
-        // Once the start page has gone: one thing is shown over the river at a time.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { river.reading = River.Place(path: page.path, title: page.title) }
-    }
-
-    private func finish(_ page: PageInfo, _ snooze: ReadingQueue.Snooze?) {
-        defer { (reading, nextToRead) = store.readingQueue() }
-        withAnimation(.snappy(duration: 0.25)) {
-            store.finishReading(path: page.path, title: page.title, snooze: snooze)
-            load()
-        }
-    }
-
     // MARK: Finding
 
     @ViewBuilder private var finding: some View {
@@ -316,7 +240,6 @@ struct StartPage: View {
 
     private func load() {
         pages = (try? store.engine.runQuery(body: "is not: day\nis not: week\nsort: -modified\nlimit: 12", this: nil).pages) ?? []
-        (reading, nextToRead) = store.readingQueue()
     }
 
     private func find() {

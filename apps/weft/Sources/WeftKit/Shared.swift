@@ -14,6 +14,9 @@ enum Days {
         dayFormat.string(from: date)
     }
 
+    /// The day a day's name is: "2026-12-15", the start of it.
+    static func date(_ name: String) -> Date? { dayFormat.date(from: name.trimmingCharacters(in: .whitespaces)) }
+
     /// Made once: a formatter is slow to make, and a day's name is asked for as cards are drawn.
     private static let dayFormat: DateFormatter = {
         let format = DateFormatter()
