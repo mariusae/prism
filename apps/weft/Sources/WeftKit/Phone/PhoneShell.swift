@@ -280,13 +280,16 @@ struct RiverColumn: View {
     /// Where the river was read to, kept and gone back to.
     @State private var scroll = RiverScroll()
     @State private var position = ScrollPosition()
+    /// Read down past its title: the river is named by its icon, in the corner.
+    @State private var pastTitle = false
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
+                if isCurrent { title }
                 if river.all.isEmpty, river.query == nil {
-                    ContentUnavailableView("Nothing Open", systemImage: "rectangle.stack", description: Text("Tap the river\u{2019}s name below to find a note, or + to start one."))
-                        .padding(.top, 120)
+                    ContentUnavailableView("Nothing Open", systemImage: "rectangle.stack", description: Text("Tap the river\u{2019}s name to find a note, or + to start one."))
+                        .padding(.top, 80)
                 } else {
                     LazyVStack(spacing: 0) {
                         if let query = river.query {
@@ -348,7 +351,28 @@ struct RiverColumn: View {
                 byHand = phase == .interacting || phase == .decelerating
                 if phase == .idle { store.rememberRiversSoon() }
             }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in follow(y) }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+                follow(y)
+                let past = y > 40
+                if past != pastTitle { withAnimation(.spring(duration: 0.32, bounce: 0.18)) { pastTitle = past } }
+            }
+            // Read down past the title: the river's icon, in the corner, stands for it.
+            .overlay(alignment: .topLeading) {
+                if isCurrent, pastTitle, !barOnSide {
+                    Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
+                        EmblemView(river.emblem, size: 22, quiet: Color.inkSecondary)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel(store.title(of: river))
+                    .accessibilityHint("Shows every river")
+                    .padding(.leading, 14)
+                    .padding(.top, 2)
+                    .transition(.scale(scale: 0.4, anchor: .topLeading).combined(with: .opacity))
+                }
+            }
             // A card closed or folded: what is left is brought into sight, once it has settled.
             .onChange(of: river.settleTarget?.tick) { _, _ in
                 guard let target = river.settleTarget?.card else { return }
@@ -372,13 +396,39 @@ struct RiverColumn: View {
                     VStack(spacing: 8) {
                         SyncNotice(store: store)
                         PhoneUndo(store: store)
-                        if !state.keyboardUp, river.writing == nil { PhoneBar(store: store, state: state, nameOnly: barOnSide) }
+                        if !state.keyboardUp, river.writing == nil, !barOnSide { PhoneBar(store: store, state: state) }
                     }
                     .padding(.bottom, 4)
                     .animation(.spring(duration: 0.38, bounce: 0.12), value: state.tucked)
                 }
             }
         }
+    }
+
+    /// The river's name, at its top: tapped, every river. Read down past,
+    /// it gives way to the river's icon in the corner.
+    private var title: some View {
+        Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
+            HStack(spacing: 10) {
+                EmblemView(river.emblem, size: 26, quiet: Color.inkSecondary)
+                Text(store.title(of: river))
+                    .font(.title2.weight(.bold))
+                    .italic(river.name == nil)
+                    .lineLimit(1)
+                    .foregroundStyle(Color.inkText)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, Measures.riverSides + 4)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+        .frame(maxWidth: 820)
+        .frame(maxWidth: .infinity)
+        .opacity(pastTitle ? 0 : 1)
+        .scaleEffect(pastTitle ? 0.85 : 1, anchor: .leading)
+        .accessibilityHint("Shows every river")
     }
 
     /// The bar tucks away as the river is read down by hand, and comes back as it is read up.
@@ -687,25 +737,8 @@ struct PhoneBar: View {
     private var bar: some View {
         GlassEffectContainer(spacing: 8) {
             if state.tucked {
-                // Tucked: the river's name alone, small — tapped, the bar is back.
-                Text(store.title(of: river))
-                    .font(.footnote.weight(.medium))
-                    .lineLimit(1)
-                    .padding(.horizontal, 16)
-                    .frame(height: 30)
-                    .frame(maxWidth: width * 0.6)
-                    .fixedSize()
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .glassEffectID("name", in: glass)
-                    .offset(y: 14)
-                    .onTapGesture { state.tucked = false }
-                    .gesture(DragGesture(minimumDistance: 12).onEnded { drag in
-                        if drag.translation.height > 18, abs(drag.translation.height) > abs(drag.translation.width) {
-                            withAnimation(.snappy(duration: 0.3)) { river.setAllFolded(true) }
-                            store.rememberRivers()
-                        }
-                    })
-                    .foregroundStyle(Color.inkSecondary)
+                // Tucked away while reading down: read up, it is back.
+                Color.clear.frame(height: 1)
             } else {
                 HStack(spacing: 8) {
                     // Back, while there is somewhere to go back to — or forward, gone all the way back.
@@ -729,27 +762,10 @@ struct PhoneBar: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                         .glassEffectID("find", in: glass)
                     .highPriorityGesture(turning) }
-                    HStack(spacing: 0) {
-                        if !nameOnly { more }
-                        Button { if !wasJumping { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } } label: {
-                            HStack(spacing: 6) {
-                                let emblem = Emblem(title: store.title(of: river), icon: river.icon, color: river.color, letter: false)
-                                if emblem.isShown { EmblemView(emblem, size: 15, style: .plain, quiet: Color.inkSecondary) }
-                                Text(store.title(of: river)).font(.callout.weight(.semibold)).lineLimit(1).foregroundStyle(Color.inkText)
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        // No room kept on the right to centre the name: with Home in the bar, the name needs it.
-                        if !nameOnly { Color.clear.frame(width: 10, height: 48) }
-                    }
-                    .glassEffect(.regular.interactive(), in: .capsule)
-                    .glassEffectID("name", in: glass)
-                    // Before the taps on it: a drag turns the river, and opens nothing.
-                    .highPriorityGesture(turning)
-                    // Held: the river's cards, all at once, to go to one.
-                    .simultaneousGesture(holding)
+                    if !nameOnly { more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle).glassEffectID("more", in: glass) }
+                    // Between them, room to drag the river aside by: past a third of the way, every river.
+                    Color.clear.frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+                        .highPriorityGesture(turning)
                     if !nameOnly { new.glassEffectID("new", in: glass) }
                 }
                 .frame(height: 48)
@@ -835,20 +851,6 @@ struct PhoneBar: View {
             .accessibilityHint("Hold to dictate a new note")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { withAnimation(.snappy(duration: 0.28)) { _ = store.newNote() } }
-    }
-
-    /// The name held still a moment: the river's overview — its cards, to go to one.
-    private var holding: some Gesture {
-        LongPressGesture(minimumDuration: 0.3, maximumDistance: 10)
-            .onEnded { _ in
-                guard !river.all.isEmpty else { return }
-                // The button under the finger hears of the lifting after this: it is no tap.
-                wasJumping = true
-                state.swipe = 0
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                state.showsCards = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { wasJumping = false }
-            }
     }
 
     /// The bar dragged to the right: the river follows the finger, and
