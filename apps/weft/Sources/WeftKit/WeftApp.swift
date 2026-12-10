@@ -69,7 +69,7 @@ public struct WeftMacApp: App {
                 Button("New Row in Today") { withAnimation(.snappy(duration: 0.28)) { if store?.writeAtTopOfToday() != true { NSSound.beep() } } }.keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("New To-Do") { newToDo() }.keyboardShortcut("n", modifiers: [.command, .control])
                 Button("New Note from Pasteboard") { newFromPasteboard() }.keyboardShortcut("v", modifiers: [.command, .shift])
-                Button("New Tab") { store?.newRiver() }.keyboardShortcut("t")
+                Button("New River") { store?.newRiver() }.keyboardShortcut("t")
                 Button("New Query River…") { store?.queryAsk = .new }.keyboardShortcut("t", modifiers: [.command, .option])
                 // ⌘K: find, open, or do anything — and ⌘O, as it was, heard in RiverKeys.
                 Button("Search…") { actions.quickOpen += 1 }.keyboardShortcut("k")
@@ -204,9 +204,8 @@ public struct WeftMacApp: App {
                 Button("Delete Note") { deleteCard() }.keyboardShortcut(.delete, modifiers: .command)
             }
             CommandGroup(before: .windowList) {
-                Button("Show Previous Tab") { step(-1) }.keyboardShortcut("[", modifiers: [.command, .shift])
-                Button("Show Next Tab") { step(1) }.keyboardShortcut("]", modifiers: [.command, .shift])
-                Button("Show Tab Overview") { actions.tabsOverview += 1 }.keyboardShortcut("\\")
+                Button("Previous River") { store?.step(by: -1) }.keyboardShortcut("[", modifiers: [.command, .shift])
+                Button("Next River") { store?.step(by: 1) }.keyboardShortcut("]", modifiers: [.command, .shift])
             }
         }
 
@@ -340,10 +339,6 @@ public struct WeftMacApp: App {
         river.writing = river.writing == selected ? nil : selected
     }
 
-    private func step(_ by: Int) {
-        guard let store, !store.rivers.isEmpty else { return }
-        store.currentRiver = (store.currentRiver + by + store.rivers.count) % store.rivers.count
-    }
 }
 
 /// The river's own keys, when nothing is being written: the arrows go
@@ -449,16 +444,17 @@ enum RiverKeys {
             store.finding.step(back: pressed.contains(.shift))
             return true
         }
-        // ⌘1 to ⌘8: the river at that place among the tabs; ⌘9, the last —
+        // ⌘1 to ⌘8: the river saved at that place in the sidebar; ⌘9, the last —
         // but in a note being written, ⌘9 is the outline's, to fold a row.
         if pressed == .command, isRiverWindow(window), let digit = event.charactersIgnoringModifiers.flatMap({ Int($0) }), (1...9).contains(digit) {
             let writing = window.firstResponder is NSText
             if digit < 9 || !writing {
-                let index = digit == 9 ? store.rivers.count - 1 : digit - 1
-                guard store.rivers.indices.contains(index) else { return digit < 9 }
+                let names = store.numberedRivers
+                let index = digit == 9 ? names.count - 1 : digit - 1
+                guard names.indices.contains(index) else { return digit < 9 }
                 CommandKey.shared.used()
-                // At once: the river is shown as it is, not faded into — the tabs move on their own.
-                store.currentRiver = index
+                // At once: the river is shown as it is, not faded into.
+                store.openSaved(names[index])
                 return true
             }
         }
