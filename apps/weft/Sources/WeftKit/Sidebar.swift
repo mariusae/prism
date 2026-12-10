@@ -25,9 +25,11 @@ struct Sidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             searchPill
-            List {
+            // Chosen the list's own way: shown on the click, not after it, and still dragged into order.
+            // Nothing stays chosen — the river shown is lit Weft's own way, not with the list's highlight.
+            List(selection: Binding<Pick?>(get: { nil }, set: { pick($0) })) {
                 if let home = store.savedRivers.first(where: { $0.name == GraphStore.homeRiver }) { riverRow(home) }
-                row("Today", Emblem(symbol: "sun.max"), isShown: false) { today() }
+                row("Today", Emblem(symbol: "sun.max"), isShown: false, pick: .today)
                 ForEach(GraphStore.firstRivers.dropFirst(), id: \.self) { name in
                     if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
                 }
@@ -85,9 +87,7 @@ struct Sidebar: View {
             return index < 8 ? "\(index + 1)" : index == count - 1 ? "9" : nil
         }
         let detail = CommandKey.shared.isHeld ? number.map { "⌘\($0)" } : (saved.cards > 0 ? "\(saved.cards)" : nil)
-        return row(saved.name, emblem, detail: detail, isShown: store.shownPlace == place, place: place) {
-            withAnimation(.snappy(duration: 0.2)) { store.openSaved(saved.name) }
-        }
+        return row(saved.name, emblem, detail: detail, isShown: store.shownPlace == place, place: place, pick: .place(place))
         // A card carried here: moved into this river (with ⌥, shown in both).
         .onDrop(of: [CardMove.type], isTargeted: targetBinding(place)) { providers in
             targeted = nil
@@ -113,9 +113,7 @@ struct Sidebar: View {
     /// A river open and not saved: its name in italics, as a thing in passing is; closed from its row.
     private func openRow(_ river: River) -> some View {
         let place = SidebarPlace.open(river.id)
-        return row(store.title(of: river), river.emblem, isShown: store.shownPlace == place, italic: true, place: place) {
-            withAnimation(.snappy(duration: 0.2)) { store.show(place) }
-        }
+        return row(store.title(of: river), river.emblem, isShown: store.shownPlace == place, italic: true, place: place, pick: .place(place))
         .overlay(alignment: .trailing) {
             if hovered == place {
                 Button { close(river) } label: {
@@ -177,8 +175,9 @@ struct Sidebar: View {
         return true
     }
 
-    private func row(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool, italic: Bool = false, place: SidebarPlace? = nil, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool, italic: Bool = false, place: SidebarPlace? = nil, pick: Pick) -> some View {
         // Not a button: a button in the list takes the mouse down, and a row could never be dragged.
+        // Chosen by the list's selection — its tag — so it shows on the click itself.
         HStack(spacing: 8) {
             EmblemView(emblem, size: 20, style: .tile, quiet: isShown ? Color.inkAccent : Color.inkSecondary)
             Text(title).lineLimit(1).fontWeight(isShown ? .semibold : .regular).italic(italic)
@@ -187,10 +186,7 @@ struct Sidebar: View {
             if let detail { Text(detail).font(.caption).monospacedDigit().foregroundStyle(Color.inkSecondary) }
         }
         .contentShape(Rectangle())
-        .onTapGesture(perform: action)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, action)
+        .tag(pick)
         .onHover { inside in if let place { hovered = inside ? place : (hovered == place ? nil : hovered) } }
         .listRowBackground(
             (isShown || (place != nil && targeted == place))
@@ -198,6 +194,20 @@ struct Sidebar: View {
                 : nil)
         .popover(isPresented: Binding(get: { place != nil && styling == place }, set: { if !$0 { styling = nil } }), arrowEdge: .trailing) {
             RiverLook(store: store, river: store.river)
+        }
+    }
+
+    /// A row of the sidebar, as the list's selection: a river's place, or today.
+    enum Pick: Hashable {
+        case place(SidebarPlace)
+        case today
+    }
+
+    private func pick(_ picked: Pick?) {
+        switch picked {
+        case .place(let place)?: withAnimation(.snappy(duration: 0.2)) { store.show(place) }
+        case .today?: today()
+        case nil: break
         }
     }
 
