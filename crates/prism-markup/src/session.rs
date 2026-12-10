@@ -1413,6 +1413,25 @@ impl Session {
             .collect()
     }
 
+    /// Of each row shown that is folded: how many of the tasks hidden under
+    /// it are done, and how many there are — its progress, though none of
+    /// them is shown. (0, 0) for every other row.
+    pub fn row_hidden_tasks(&self) -> Vec<(u32, u32)> {
+        self.rows
+            .iter()
+            .map(|row| {
+                let Some(block) = self.body.get(&row.path) else { return (0, 0) };
+                if !block.folded || block.children.is_empty() {
+                    return (0, 0);
+                }
+                block.walk().skip(1).fold((0, 0), |(done, total), inner| match &inner.kind {
+                    BlockKind::Item(Item { task: Some(task), .. }) => (done + u32::from(matches!(task, Task::Done(_))), total + 1),
+                    _ => (done, total),
+                })
+            })
+            .collect()
+    }
+
     /// Of each row shown, whether it is shown as the card of its link.
     pub fn row_cards(&self) -> Vec<bool> {
         self.rows.iter().map(|row| self.body.get(&row.path).is_some_and(|block| block.card)).collect()
@@ -3039,6 +3058,12 @@ mod tests {
         shown(view, &change);
         assert_eq!(view, session.text());
         Some(change)
+    }
+
+    #[test]
+    fn a_folded_row_counts_the_tasks_hidden_under_it() {
+        let (session, _) = outline("- list <!-- folded -->\n    - [x] a\n    - [ ] b\n        - [x] c\n    - note\n- open\n    - [ ] d\n");
+        assert_eq!(session.row_hidden_tasks(), [(2, 3), (0, 0), (0, 0)], "only a folded row counts, and all the way down");
     }
 
     #[test]

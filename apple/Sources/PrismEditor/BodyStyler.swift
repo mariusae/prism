@@ -759,7 +759,8 @@ final class BodyLayoutManager: NSLayoutManager {
     /// rows set in under it, ticked of all: nothing for a row over none.
     private func progress(under row: BodyLine) -> Double? {
         guard let at = lines.firstIndex(where: { $0.start == row.start }) else { return nil }
-        var (done, total) = (0, 0)
+        // Folded, the boxes under it are not lines here: the engine counts them.
+        var (done, total) = (Int(row.hiddenDone), Int(row.hiddenTasks))
         for line in lines[(at + 1)...] {
             guard line.depth > row.depth else { break }
             if case .item(_, let ticked, _) = line.kind, let ticked {

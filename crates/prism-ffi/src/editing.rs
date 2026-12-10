@@ -209,6 +209,10 @@ pub struct BodyLine {
     /// In an outline: whether the row, a link alone, is shown as the card
     /// of what it links to (`<!-- card -->` in the note).
     pub is_card: bool,
+    /// A folded row: how many of the tasks hidden under it are done, and
+    /// how many there are — its progress, though they are not shown.
+    pub hidden_done: u32,
+    pub hidden_tasks: u32,
 }
 
 /// What a stretch of a line means.
@@ -272,7 +276,7 @@ pub struct BodyLayout {
 
 /// A layout in the view's own offsets. `folds` says of each line of an
 /// outline whether it is folded, and whether it has rows under it.
-fn layout_of(read: Layout, offsets: &Shown, folds: &[(bool, bool)], cards: &[bool]) -> BodyLayout {
+fn layout_of(read: Layout, offsets: &Shown, folds: &[(bool, bool)], cards: &[bool], hidden: &[(u32, u32)]) -> BodyLayout {
     let lines = read
         .lines
         .into_iter()
@@ -297,6 +301,8 @@ fn layout_of(read: Layout, offsets: &Shown, folds: &[(bool, bool)], cards: &[boo
             is_folded: folds.get(index).is_some_and(|fold| fold.0),
             has_children: folds.get(index).is_some_and(|fold| fold.1),
             is_card: cards.get(index).copied().unwrap_or(false),
+            hidden_done: hidden.get(index).map_or(0, |tasks| tasks.0),
+            hidden_tasks: hidden.get(index).map_or(0, |tasks| tasks.1),
         })
         .collect();
     let runs = read
@@ -646,7 +652,7 @@ impl NoteEditor {
     /// What the view shows, read for drawing.
     pub fn layout(&self) -> BodyLayout {
         let session = self.session();
-        layout_of(session.layout(), &self.shown(&session), &session.row_folds(), &session.row_cards())
+        layout_of(session.layout(), &self.shown(&session), &session.row_folds(), &session.row_cards(), &session.row_hidden_tasks())
     }
 
     /// What was typed, pasted or deleted in the view: a range of what it
