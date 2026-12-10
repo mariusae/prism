@@ -12,6 +12,8 @@ import UIKit
 /// the rest, listed.
 struct MentionLine: View {
     let titles: [String]
+    /// What it opens with: "Linked from", or "Written in today".
+    var label = "Linked from"
     /// Beside each name, the icon it is shown with, if any: a river's.
     var icons: [String?] = []
     var open: (Int) -> Void
@@ -40,7 +42,7 @@ struct MentionLine: View {
 
     /// How many names fit the line whole, with room left for "and N more".
     private func fitting() -> Int {
-        var used = Self.measure("Linked from ") + 14
+        var used = Self.measure(label + " ") + 14
         for (index, title) in titles.enumerated() {
             let left = titles.count - index - 1
             let next = used + Self.measure(title + (left > 0 ? ", " : "")) + (icon(index) == nil ? 0 : Self.size + 3)
@@ -56,7 +58,7 @@ struct MentionLine: View {
     var body: some View {
         let shown = min(fitting(), titles.count)
         HStack(spacing: 0) {
-            Button { openAll() } label: { Text("Linked from ").foregroundStyle(Color.inkFaint) }
+            Button { openAll() } label: { Text(label + " ").foregroundStyle(Color.inkFaint) }
                 .buttonStyle(.plain)
                 .help("Every Mention, as a River")
             ForEach(Array(titles.prefix(shown).enumerated()), id: \.offset) { index, title in

@@ -1153,6 +1153,17 @@ public final class GraphStore {
         }
     }
 
+    /// The notes written in today, the latest first: days, weeks and
+    /// rivers apart. What today's card lists at its foot.
+    public func writtenToday(now: Date = Date()) -> [String] {
+        let start = Calendar.current.startOfDay(for: now).timeIntervalSince1970
+        let pages = (try? engine.runQuery(body: "is not: day\nis not: week\nsort: -modified\nlimit: 60", this: nil).pages) ?? []
+        return pages.filter { page in
+            guard let modified = page.modified, TimeInterval(modified) >= start else { return false }
+            return GraphStore.riverName(page.path) == nil
+        }.map(\.path)
+    }
+
     /// The rivers as the sidebar lists them: by the place each was dragged to, then by name.
     static func shelfOrder(_ a: SavedRiverInfo, _ b: SavedRiverInfo) -> Bool {
         switch (a.place, b.place) {

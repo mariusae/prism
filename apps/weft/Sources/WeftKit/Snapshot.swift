@@ -122,6 +122,8 @@ enum Snapshot {
             store.rivers[index].icon = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
             store.rivers[index].color = parts.count > 2 && !parts[2].isEmpty ? parts[2] : nil
         }
+        // WEFT_TODAY: today's card opened, in a river of its own.
+        if environment["WEFT_TODAY"] != nil { store.newRiver(); store.open(name: Days.name(Date())) }
         // WEFT_SHOW=2: the river shown, by its place among the tabs.
         if let shown = Int(environment["WEFT_SHOW"] ?? ""), store.rivers.indices.contains(shown) { store.currentRiver = shown }
         store.river.selected = nil

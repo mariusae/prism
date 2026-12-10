@@ -176,8 +176,6 @@ public struct WeftMacApp: App {
                 Button("Forward") { withAnimation(.snappy(duration: 0.24)) { store?.goForward() } }.keyboardShortcut("]").disabled(store?.canGoForward != true)
                 Divider()
                 Button("Today") { today() }.keyboardShortcut("d")
-                // The note in hand, linked to today in its frontmatter: so today's page lists it.
-                Button("Stamp with Today") { if store?.stampToday() != true { NSSound.beep() } }.keyboardShortcut("t", modifiers: [.command, .control])
                 Button("Make Pinned and Inbox Rivers…") { convertMarks() }
                 Divider()
                 Button("Archive") {
