@@ -230,7 +230,7 @@ struct PhoneShell: View {
         switch asked {
         case .toDos:
             // The tasks, over the river.
-            UserDefaults.standard.set(StartPage.Tab.tasks.rawValue, forKey: "WeftStartTab")
+            UserDefaults.standard.set("is:task", forKey: StartPage.seedKey)
             state.start = .browse
         case .dictate:
             // Out of any card being written, and anything over the river: the bar, and its +, up.

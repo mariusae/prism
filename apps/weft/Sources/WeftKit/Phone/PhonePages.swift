@@ -5,15 +5,21 @@ import PrismEmblem
 import SwiftUI
 import UIKit
 
-/// The start page: over the whole screen, the graph through a few
-/// lenses, and at its foot — where the thumb is — the field that finds a
-/// note or names a new one.
+/// The start page — the phone's sidebar and ⌘K at once. With nothing
+/// typed: Today, Inbox, Pinned and Reading, then the rivers in the order
+/// they are dragged into on the Mac, then what was written last. At its
+/// foot, where the thumb is, the field that finds a note or names a new
+/// one; `#tag` lists a tag's notes, `is:task` what is to do.
 struct StartPage: View {
     let store: GraphStore
     let mode: PhoneState.Start
     let state: PhoneState
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("WeftStartTab") private var tab = Tab.recent.rawValue
+    /// What the page opens with typed — "is:task", from the to-dos widget.
+    static let seedKey = "WeftStartSeed"
+    /// The reading queue, shown in place of the rest.
+    @State private var reads = false
+    @State private var reading: [PageInfo] = []
     @State private var typed = ""
     @State private var pages: [PageInfo] = []
     @State private var tasks: [TaskInfo] = []
@@ -23,40 +29,19 @@ struct StartPage: View {
     @State private var nextToRead: Date?
     @FocusState private var typing: Bool
 
-    enum Tab: String, CaseIterable {
-        case rivers, recent, inbox, reading, tasks
-        var symbol: String {
-            switch self {
-            case .rivers: return "square.stack.3d.up"
-            case .recent: return "clock"
-            case .inbox: return "tray"
-            case .reading: return "eyeglasses"
-            case .tasks: return "checklist"
-            }
-        }
-        var name: String {
-            switch self {
-            case .rivers: return "Rivers"
-            case .recent: return "Recent"
-            case .inbox: return "Inbox and Pinned"
-            case .reading: return "Reading"
-            case .tasks: return "Tasks"
-            }
-        }
-    }
+    private var tag: String? { asked.hasPrefix("#") ? String(asked.dropFirst()).trimmingCharacters(in: .whitespaces) : nil }
+    private var asksTasks: Bool { asked.replacingOccurrences(of: " ", with: "").lowercased().hasPrefix("is:task") }
 
-    private var chosen: Tab { Tab(rawValue: tab) ?? .recent }
     private var asked: String { typed.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         VStack(spacing: 0) {
-            if asked.isEmpty { tabs }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if asked.isEmpty { browsing } else { finding }
+                    if !asked.isEmpty { finding } else if reads { readingList } else { home }
                 }
-                // Each lens its own list: a row of one is never kept to stand for a row of another.
-                .id(asked.isEmpty ? tab : "finding")
+                // Each its own list: a row of one is never kept to stand for a row of another.
+                .id(asked.isEmpty ? (reads ? "reading" : "home") : "finding")
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
@@ -65,33 +50,16 @@ struct StartPage: View {
         .safeAreaInset(edge: .bottom) { field }
         .background(Color.inkPage.ignoresSafeArea())
         .foregroundStyle(Color.inkText)
-        .task(id: "\(store.indexRevision)|\(tab)") { load() }
+        .task(id: store.indexRevision) { load() }
         .onChange(of: typed) { _, _ in find() }
         .onAppear {
+            if let seed = UserDefaults.standard.string(forKey: Self.seedKey) {
+                UserDefaults.standard.removeObject(forKey: Self.seedKey)
+                typed = seed
+            }
             guard mode != .browse else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { typing = true }
         }
-    }
-
-    private var tabs: some View {
-        HStack(spacing: 0) {
-            ForEach(Tab.allCases, id: \.self) { one in
-                Button { tab = one.rawValue } label: {
-                    Image(systemName: one.symbol)
-                        .font(.system(size: 17, weight: chosen == one ? .semibold : .regular))
-                        .foregroundStyle(chosen == one ? Color.inkAccent : Color.inkSecondary)
-                        .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(Capsule().fill(Color.inkAccent.opacity(chosen == one ? 0.14 : 0)))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(one.name)
-            }
-        }
-        .padding(4)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.horizontal, 14)
-        .padding(.top, 8)
     }
 
     private var field: some View {
@@ -119,77 +87,96 @@ struct StartPage: View {
 
     // MARK: Looking around
 
-    @ViewBuilder private var browsing: some View {
-        switch chosen {
-        case .rivers: rivers
-        case .recent, .inbox:
+    private static let first = [GraphStore.inboxRiver, GraphStore.pinnedRiver]
+
+    @ViewBuilder private var home: some View {
+        listRow("Today", Emblem(symbol: "sun.max")) { open(name: Days.name(Date())) }
+        ForEach(Self.first, id: \.self) { name in
+            if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
+        }
+        listRow("Reading", Emblem(symbol: "doc.richtext"), detail: reading.isEmpty ? nil : "\(reading.count)") {
+            withAnimation(.snappy(duration: 0.2)) { reads = true }
+        }
+        let others = store.savedRivers.filter { !Self.first.contains($0.name) }
+        heading("Rivers")
+        ForEach(others) { saved in riverRow(saved) }
+        listRow("New Query River", Emblem(symbol: "line.3.horizontal.decrease.circle"), quiet: true) {
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.queryAsk = .new }
+        }
+        if !pages.isEmpty {
+            heading("Recent")
             ForEach(pages, id: \.path) { page in pageRow(page) }
-            if pages.isEmpty { empty("Nothing here yet") }
-        case .reading:
-            // The reading queue: the inbox's notes with a page to read, oldest first.
-            ForEach(pages, id: \.path) { page in readingRow(page) }
-            if pages.isEmpty {
-                VStack(spacing: 4) {
-                    Text("All read").foregroundStyle(Color.inkSecondary)
-                    Text(ReadingQueue.restDetail(next: nextToRead)).font(.caption).foregroundStyle(Color.inkFaint).multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 60)
-            }
-        case .tasks:
-            ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Button { _ = try? store.engine.setTask(path: task.path, row: task.row, text: task.text, done: true) } label: {
-                        Image(systemName: "circle").font(.system(size: 19)).foregroundStyle(Color.inkSecondary)
-                    }
-                    .buttonStyle(.plain)
-                    Button { open(path: task.path, title: nil) } label: {
-                        Text(inlinePlainText(text: task.text)).font(.system(size: 17)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 8)
-            }
-            if tasks.isEmpty { empty("Nothing to do") }
         }
     }
 
-    private var rivers: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 4), spacing: 18) {
-            ForEach(store.savedRivers) { saved in
-                let isOpen = store.rivers.contains { $0.name == saved.name }
-                Button {
-                    store.openSaved(saved.name)
-                    dismiss()
-                } label: {
-                    VStack(spacing: 6) {
-                        EmblemView(saved.emblem, size: 64, quiet: Color.inkSecondary)
-                            .overlay(alignment: .topTrailing) { if isOpen { Circle().fill(Color.inkAccent).frame(width: 9, height: 9).offset(x: 2, y: -2) } }
-                        Text(saved.name).font(.caption).lineLimit(1).truncationMode(.tail).foregroundStyle(Color.inkText)
-                    }
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Open", systemImage: "arrow.up.forward.square") { store.openSaved(saved.name); dismiss() }
-                    Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = "[[rivers/\(saved.name)]]" }
-                    Button("Delete River", systemImage: "trash", role: .destructive) { store.deleteSaved(saved.name) }
-                }
+    private func heading(_ title: String) -> some View {
+        Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(Color.inkSecondary)
+            .padding(.horizontal, 8).padding(.top, 18).padding(.bottom, 2)
+    }
+
+    private func riverRow(_ saved: SavedRiverInfo) -> some View {
+        let symbol = saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
+        let emblem = saved.icon == nil && symbol != nil ? Emblem(symbol: symbol!) : saved.emblem
+        return listRow(saved.name, emblem, detail: saved.cards > 0 ? "\(saved.cards)" : nil, isShown: store.river.name == saved.name) {
+            store.openSaved(saved.name)
+            dismiss()
+        }
+        .contextMenu {
+            Button("Open", systemImage: "arrow.up.forward.square") { store.openSaved(saved.name); dismiss() }
+            Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = "[[rivers/\(saved.name)]]" }
+            Button("Delete River", systemImage: "trash", role: .destructive) { store.deleteSaved(saved.name) }
+        }
+    }
+
+    private func listRow(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool = false, quiet: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                EmblemView(emblem, size: 26, quiet: isShown ? Color.inkAccent : Color.inkSecondary).frame(width: 28)
+                Text(title).font(.system(size: 17, weight: isShown ? .semibold : .regular)).lineLimit(1)
+                    .foregroundStyle(quiet ? Color.inkSecondary : Color.inkText)
+                Spacer(minLength: 8)
+                if let detail { Text(detail).font(.system(size: 15)).monospacedDigit().foregroundStyle(Color.inkSecondary) }
             }
-            Button {
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.queryAsk = .new }
-            } label: {
-                VStack(spacing: 6) {
-                    Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 26)).foregroundStyle(Color.inkSecondary)
-                        .frame(width: 64, height: 64)
-                        .background(RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(Color.inkRule, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
-                    Text("Query River").font(.caption).foregroundStyle(Color.inkSecondary)
-                }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.inkAccent.opacity(isShown ? 0.12 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The reading queue: the inbox's notes with a page to read, oldest first.
+    @ViewBuilder private var readingList: some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { reads = false } } label: {
+            Label("Reading", systemImage: "chevron.backward").font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.inkAccent)
+                .padding(.horizontal, 8).padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+        ForEach(reading, id: \.path) { page in readingRow(page) }
+        if reading.isEmpty {
+            VStack(spacing: 4) {
+                Text("All read").foregroundStyle(Color.inkSecondary)
+                Text(ReadingQueue.restDetail(next: nextToRead)).font(.caption).foregroundStyle(Color.inkFaint).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 60)
+        }
+    }
+
+    private func taskRow(_ task: TaskInfo) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button { _ = try? store.engine.setTask(path: task.path, row: task.row, text: task.text, done: true); find() } label: {
+                Image(systemName: "circle").font(.system(size: 19)).foregroundStyle(Color.inkSecondary)
+            }
+            .buttonStyle(.plain)
+            Button { open(path: task.path, title: nil) } label: {
+                Text(inlinePlainText(text: task.text)).font(.system(size: 17)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(.top, 10)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
     }
 
     private func empty(_ said: String) -> some View {
@@ -261,6 +248,7 @@ struct StartPage: View {
     }
 
     private func finish(_ page: PageInfo, _ snooze: ReadingQueue.Snooze?) {
+        defer { (reading, nextToRead) = store.readingQueue() }
         withAnimation(.snappy(duration: 0.25)) {
             store.finishReading(path: page.path, title: page.title, snooze: snooze)
             load()
@@ -270,6 +258,18 @@ struct StartPage: View {
     // MARK: Finding
 
     @ViewBuilder private var finding: some View {
+        if asksTasks {
+            ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in taskRow(task) }
+            if tasks.isEmpty { empty("Nothing to do") }
+        } else if let tag {
+            ForEach(names, id: \.path) { page in pageRow(page) }
+            if names.isEmpty { empty(tag.isEmpty ? "Type a tag" : "No notes tagged #\(tag)") }
+        } else {
+            words
+        }
+    }
+
+    @ViewBuilder private var words: some View {
         // A day or a week asked for in words: today, last tuesday, next week, Jan 3.
         if let when = store.spoken(asked) {
             Button { open(name: when.name) } label: {
@@ -315,19 +315,22 @@ struct StartPage: View {
     }
 
     private func load() {
-        let query = { (body: String) in (try? store.engine.runQuery(body: body, this: nil).pages) ?? [] }
-        switch chosen {
-        case .rivers: break
-        case .recent: pages = query("sort: -modified\nlimit: 40")
-        case .inbox: pages = query("in: Pinned") + query("in: Inbox")
-        case .reading: (pages, nextToRead) = store.readingQueue()
-        case .tasks: tasks = (try? store.engine.openTasks()) ?? []
-        }
+        pages = (try? store.engine.runQuery(body: "is not: day\nis not: week\nsort: -modified\nlimit: 12", this: nil).pages) ?? []
+        (reading, nextToRead) = store.readingQueue()
     }
 
     private func find() {
         guard !asked.isEmpty else {
             names = []
+            hits = []
+            return
+        }
+        if asksTasks {
+            tasks = (try? store.engine.openTasks()) ?? []
+            return
+        }
+        if let tag {
+            names = tag.isEmpty ? [] : ((try? store.engine.runQuery(body: "tag: \(tag)\nsort: -modified\nlimit: 100", this: nil).pages) ?? [])
             hits = []
             return
         }
