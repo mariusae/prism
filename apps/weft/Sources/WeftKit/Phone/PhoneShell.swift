@@ -274,6 +274,9 @@ struct RiverColumn: View {
     let state: PhoneState
     let isCurrent: Bool
     @Environment(\.barOnSide) private var barOnSide
+    @Environment(\.riverWidth) private var riverWidth
+    /// The status bar's room at the top: none on an iPhone Duo folded, whose status bar runs down the side.
+    @State private var topInset: CGFloat = 0
     @State private var travelled: CGFloat = 0
     @State private var lastY: CGFloat = 0
     @State private var byHand = false
@@ -358,7 +361,7 @@ struct RiverColumn: View {
             }
             // Read down past the title: the river's icon, in the corner, stands for it.
             .overlay(alignment: .topLeading) {
-                if isCurrent, pastTitle, !barOnSide {
+                if isCurrent, pastTitle {
                     Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
                         EmblemView(river.emblem, size: 22, quiet: Color.inkSecondary)
                             .frame(width: 40, height: 40)
@@ -369,10 +372,14 @@ struct RiverColumn: View {
                     .accessibilityLabel(store.title(of: river))
                     .accessibilityHint("Shows every river")
                     .padding(.leading, 14)
-                    .padding(.top, 2)
+                    .padding(.top, cornerTop)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    // Placed from the window's top, not under the status bar: beside the clock, where there is room.
+                    .ignoresSafeArea(edges: .top)
                     .transition(.scale(scale: 0.4, anchor: .topLeading).combined(with: .opacity))
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
             // A card closed or folded: what is left is brought into sight, once it has settled.
             .onChange(of: river.settleTarget?.tick) { _, _ in
                 guard let target = river.settleTarget?.card else { return }
@@ -405,6 +412,16 @@ struct RiverColumn: View {
         }
     }
 
+    /// How far down the corner's icon stands, from the window's top. Where
+    /// the clock is at the right — an iPhone Duo opened, wide — on the
+    /// status bar's middle, beside it; with no status bar at the top — the
+    /// Duo folded — a little in from the edge; else just under the status bar.
+    private var cornerTop: CGFloat {
+        if topInset < 24 { return topInset + 12 }
+        if riverWidth >= PhoneShell.twoPanes { return max((topInset - 40) / 2, 4) }
+        return topInset + 2
+    }
+
     /// The river's name, at its top: tapped, every river. Read down past,
     /// it gives way to the river's icon in the corner.
     private var title: some View {
@@ -422,7 +439,8 @@ struct RiverColumn: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Measures.riverSides + 4)
-        .padding(.top, 6)
+        // No status bar over it — the Duo folded: room from the window's edge all the same.
+        .padding(.top, topInset < 24 ? 22 : 6)
         .padding(.bottom, 2)
         .frame(maxWidth: 820)
         .frame(maxWidth: .infinity)
