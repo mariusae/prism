@@ -210,17 +210,19 @@ struct Sidebar: View {
     }
 
     private func row(_ title: String, _ emblem: Emblem, detail: String? = nil, isShown: Bool, italic: Bool = false, place: SidebarPlace? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                EmblemView(emblem, size: 20, style: .tile, quiet: isShown ? Color.inkAccent : Color.inkSecondary)
-                Text(title).lineLimit(1).fontWeight(isShown ? .semibold : .regular).italic(italic)
-                    .foregroundStyle(italic && !isShown ? Color.inkSecondary : Color.inkText)
-                Spacer(minLength: 0)
-                if let detail { Text(detail).font(.caption).monospacedDigit().foregroundStyle(Color.inkSecondary) }
-            }
-            .contentShape(Rectangle())
+        // Not a button: a button in the list takes the mouse down, and a row could never be dragged.
+        HStack(spacing: 8) {
+            EmblemView(emblem, size: 20, style: .tile, quiet: isShown ? Color.inkAccent : Color.inkSecondary)
+            Text(title).lineLimit(1).fontWeight(isShown ? .semibold : .regular).italic(italic)
+                .foregroundStyle(italic && !isShown ? Color.inkSecondary : Color.inkText)
+            Spacer(minLength: 0)
+            if let detail { Text(detail).font(.caption).monospacedDigit().foregroundStyle(Color.inkSecondary) }
         }
-        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: action)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, action)
         .onHover { inside in if let place { hovered = inside ? place : (hovered == place ? nil : hovered) } }
         .listRowBackground(
             (isShown || (place != nil && targeted == place))
