@@ -68,7 +68,20 @@ public final class GraphStore {
         didSet {
             if oldValue != currentRiver, rivers.indices.contains(oldValue) { remember(place(in: rivers[oldValue])) }
             if oldValue != currentRiver, !tidying { tidyUnsaved(leaving: rivers.indices.contains(oldValue) ? rivers[oldValue].id : nil) }
+            if oldValue != currentRiver, rivers.indices.contains(currentRiver) { noteShown(rivers[currentRiver]) }
         }
+    }
+
+    /// The rivers last shown, the latest first: saved ones by name (kept
+    /// between launches), the rest while they are open.
+    var shownRecently: [SidebarPlace] = (UserDefaults.standard.stringArray(forKey: "WeftRecentRivers") ?? []).map { .saved($0) }
+
+    private func noteShown(_ river: River) {
+        let place: SidebarPlace = river.name.map { name in savedRivers.contains { $0.name == name } ? .saved(name) : .open(river.id) } ?? .open(river.id)
+        var recent = shownRecently.filter { $0 != place }
+        recent.insert(place, at: 0)
+        shownRecently = Array(recent.prefix(16))
+        UserDefaults.standard.set(shownRecently.compactMap { if case .saved(let name) = $0 { return name } else { return nil } }, forKey: "WeftRecentRivers")
     }
 
     /// How many rivers not saved are kept: the most recently shown.

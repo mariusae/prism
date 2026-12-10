@@ -37,6 +37,19 @@ extension GraphStore {
         return .open(river.id)
     }
 
+    /// The rivers shown lately, the latest first: not the one shown now,
+    /// nor Home, nor one since closed or deleted.
+    var recentRivers: [SidebarPlace] {
+        let saved = Set(savedRivers.map(\.name))
+        return Array(shownRecently.filter { place in
+            guard place != shownPlace else { return false }
+            switch place {
+            case .saved(let name): return name != Self.homeRiver && saved.contains(name)
+            case .open(let id): return rivers.contains { $0.id == id }
+            }
+        }.prefix(8))
+    }
+
     func show(_ place: SidebarPlace) {
         switch place {
         case .open(let id): if let index = rivers.firstIndex(where: { $0.id == id }) { currentRiver = index }

@@ -521,7 +521,12 @@ struct PhoneBar: View {
                 more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
                 Color.clear.frame(height: 14)
                 VStack(spacing: 2) {
-                    railButton(homeLit ? "house.fill" : "house", "Home", lit: homeLit) { goHome() }
+                    homeMenu {
+                        Image(systemName: homeLit ? "house.fill" : "house").font(.system(size: 18, weight: .medium))
+                            .frame(width: 48, height: 48)
+                            .background(Circle().fill(Color.inkAccent.opacity(homeLit ? 0.16 : 0)))
+                            .contentShape(Circle())
+                    }
                     railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
                         withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
                     }
@@ -607,12 +612,49 @@ struct PhoneBar: View {
 
     /// Home, in the bar: a house, filled while Home is shown.
     private var homeButton: some View {
-        Button { goHome() } label: {
+        homeMenu {
             Image(systemName: atHome ? "house.fill" : "house").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).contentShape(Circle())
         }
+        .glassEffect(.regular.interactive(), in: .circle)
+    }
+
+    /// Home, tapped; held, the rivers shown lately — as Today, held, gives other days.
+    private func homeMenu<Face: View>(@ViewBuilder _ face: () -> Face) -> some View {
+        Menu {
+            ForEach(store.recentRivers, id: \.self) { place in
+                Button {
+                    withAnimation(.snappy(duration: 0.3)) {
+                        store.show(place)
+                        state.showsRivers = false
+                    }
+                } label: {
+                    let (title, symbol) = recentLabel(place)
+                    Label(title, systemImage: symbol)
+                }
+            }
+            if store.recentRivers.isEmpty { Text("No other rivers shown lately") }
+        } label: {
+            face()
+        } primaryAction: {
+            goHome()
+        }
+        .menuStyle(.button)
         .buttonStyle(.plain)
         .accessibilityLabel("Home")
-        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityHint("Hold for the rivers shown lately")
+    }
+
+    /// A recent river's name, and a symbol for it: its icon, or a river's.
+    private func recentLabel(_ place: SidebarPlace) -> (String, String) {
+        switch place {
+        case .saved(let name):
+            let info = store.savedRivers.first { $0.name == name }
+            let symbol = name == GraphStore.inboxRiver ? "tray" : name == GraphStore.pinnedRiver ? "pin" : info?.icon ?? (info?.isQuery == true ? "line.3.horizontal.decrease.circle" : "water.waves")
+            return (name, symbol)
+        case .open(let id):
+            let river = store.rivers.first { $0.id == id }
+            return (river.map { store.title(of: $0) } ?? "River", river?.icon ?? "water.waves")
+        }
     }
 
     /// Whether today's card is the one in hand: the rail lights Today.
