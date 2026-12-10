@@ -100,7 +100,6 @@ final class EditorKeyboardBar: UIInputView {
             ("mic", .dictate, "Dictate"),
             ("rectangle.compress.vertical", .fold, "Fold"),
             ("checkmark.square", .command(.cycleChecklist), "Checklist"),
-            ("checkmark.circle", .command(.toggleTask), "Task"),
             ("list.bullet", .command(.bullet), "Bullet"),
             ("link", .link, "Link"),
             ("textformat.size.larger", .title, "Title"),

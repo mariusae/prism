@@ -738,7 +738,6 @@ extension NoteEditorView {
         /// done to a row most — a way to each without its keys.
         static let commands: [(id: String, title: String, keys: String, symbol: String, words: String, command: EditCommand)] = [
             ("checkbox", "Checkbox", "⇧⌘L", "checkmark.square", "checkbox checklist todo to-do box", .turnCheckbox),
-            ("task", "Task", "", "circle", "task todo to-do", .turnTask),
             ("bullet", "Bullet", "⇧⌘8", "list.bullet", "bullet list", .turnBullet),
             ("numbered", "Numbered", "", "list.number", "numbered number ordered list", .turnNumbered),
             ("heading1", "Heading 1", "", "textformat.size.larger", "heading 1 h1 title", .turnHeading1),

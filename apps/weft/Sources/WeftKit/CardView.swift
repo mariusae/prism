@@ -682,7 +682,7 @@ struct CardView: View {
             if let file = try? store.engine.absolutePath(path: card.path) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: file)]) }
         }
         Divider()
-        if draft.exists, !isDay {
+        if draft.exists {
             Button(store.isArchived(card.path) ? "Unarchive" : "Archive", systemImage: store.isArchived(card.path) ? "archivebox.fill" : "archivebox") { withAnimation(.snappy(duration: 0.2)) { store.toggleArchived(path: card.path, title: draft.title, closing: card.id, in: river) } }
         }
         Button("Close", systemImage: "xmark") { close() }

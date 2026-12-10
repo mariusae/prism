@@ -494,8 +494,7 @@ final class RowHands: NSObject, UIGestureRecognizerDelegate, @preconcurrency UIE
         if case .item(let itsNumber, let itsDone, let itsBullet) = kind { (number, done, bullet, isItem) = (itsNumber, itsDone, itsBullet, true) }
         let kinds: [(String, Bool, EditCommand)] = [
             ("Bullet", isItem && number == nil && done == nil, .turnBullet),
-            ("Checkbox", isItem && number == nil && done != nil && bullet != "+", .turnCheckbox),
-            ("Task", isItem && done != nil && bullet == "+", .turnTask),
+            ("Checkbox", isItem && number == nil && done != nil, .turnCheckbox),
             ("Numbered", number != nil, .turnNumbered),
             ("Heading 1", kind == .heading(level: 1), .turnHeading1),
             ("Heading 2", kind == .heading(level: 2), .turnHeading2),

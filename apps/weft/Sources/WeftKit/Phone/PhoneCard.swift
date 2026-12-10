@@ -705,8 +705,8 @@ struct PhoneCard: View {
 
     private var trailingActions: [SwipeAction] {
         var actions: [SwipeAction] = []
-        // Archived, or back: kept as it is, out of the way. (Deleting is in the card's menu.)
-        if draft.exists, !isDay {
+        // Archived, or back: kept as it is, out of the way — a day too. (Deleting is in the card's menu.)
+        if draft.exists {
             let archived = store.isArchived(card.path)
             actions.append(SwipeAction(name: archived ? "Unarchive" : "Archive", symbol: archived ? "archivebox.fill" : "archivebox", tint: .indigo) {
                 withAnimation(.snappy(duration: 0.2)) { store.toggleArchived(path: card.path, title: draft.title, closing: card.id, in: river) }
