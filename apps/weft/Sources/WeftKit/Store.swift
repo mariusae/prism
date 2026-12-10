@@ -393,6 +393,7 @@ public final class GraphStore {
     @ObservationIgnored private var logged = 0
 
     public func note(_ kind: String, _ text: String) {
+        if ProcessInfo.processInfo.environment["WEFT_LOG"] != nil { FileHandle.standardError.write(Data("[\(kind)] \(text)\n".utf8)) }
         logged += 1
         log.append(LogLine(id: logged, at: Date(), kind: kind, text: text))
         if log.count > 400 { log.removeFirst(log.count - 400) }

@@ -104,7 +104,8 @@ enum Snapshot {
             return
         }
         // WEFT_SAVED=Work: that saved river, shown as its file has it; else a river with nothing in it yet.
-        if let saved = environment["WEFT_SAVED"] { store.openSaved(saved) } else { store.river.cards.removeAll() }
+        // A new tab, not the one in front emptied: that one may be a saved river, and emptied it would be saved so.
+        if let saved = environment["WEFT_SAVED"] { store.openSaved(saved) } else { store.newRiver() }
         for name in names("WEFT_OPEN").reversed() { store.open(name: name) }
         for name in names("WEFT_FOLD") {
             if let card = store.river.cards.first(where: { $0.title == name }) { store.river.toggleFold(card.id) }
