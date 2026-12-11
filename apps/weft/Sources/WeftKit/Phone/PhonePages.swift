@@ -108,7 +108,6 @@ struct StartPage: View {
 
     @ViewBuilder private var home: some View {
         if let home = store.savedRivers.first(where: { $0.name == GraphStore.homeRiver }) { riverRow(home) }
-        listRow("Today", Emblem(symbol: "sun.max")) { open(name: Days.name(Date())) }
         ForEach(GraphStore.firstRivers.dropFirst(), id: \.self) { name in
             if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
         }
@@ -157,8 +156,7 @@ struct StartPage: View {
     }
 
     private func riverRow(_ saved: SavedRiverInfo, movable: Bool = false) -> some View {
-        let symbol = saved.name == GraphStore.homeRiver ? "house" : saved.name == GraphStore.inboxRiver ? "tray" : saved.name == GraphStore.pinnedRiver ? "pin" : nil
-        let emblem = saved.icon == nil && symbol != nil ? Emblem(symbol: symbol!) : saved.emblem
+        let emblem = GraphStore.riverEmblem(name: saved.name, title: saved.name, icon: saved.icon, color: saved.color)
         return listRow(saved.name, emblem, detail: saved.cards > 0 ? "\(saved.cards)" : nil, isShown: store.shownPlace == .saved(saved.name)) {
             store.openSaved(saved.name)
             done()

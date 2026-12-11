@@ -16,6 +16,9 @@ extension GraphStore {
     /// The river that is always there, first: where Weft opens, and where
     /// the house button goes. A saved river like any other, in its file.
     public static let homeRiver = "Home"
+    /// The river of every note changed today: a query, kept so.
+    public static let todayRiver = "Today"
+    static let todayQuery = "modified: today\nsort: -modified"
     /// The saved river a note is pinned by being in.
     public static let pinnedRiver = "Pinned"
     /// The saved river of what is waiting to be read.
@@ -28,6 +31,27 @@ extension GraphStore {
         let file = root.appendingPathComponent("rivers/\(Self.homeRiver).md")
         guard !FileManager.default.fileExists(atPath: file.path) else { return }
         _ = try? engine.saveRiver(name: Self.homeRiver, river: SavedRiver(cards: [], query: nil, placed: [], folded: [], pinned: [], opened: [], hidden: [], icon: "house", color: nil, place: nil))
+        refreshSavedRivers()
+    }
+
+    /// Today, made a river of what was changed today if it is not one — its
+    /// icon, colour and place kept; what was held in it, as it now finds
+    /// its own. On a new day, the cards closed in it yesterday come back.
+    func ensureToday(now: Date = Date()) {
+        let saved = (try? engine.river(name: Self.todayRiver)) ?? nil
+        let day = Days.name(now)
+        let key = "WeftTodayRiverDay:\(root.path)"
+        let newDay = UserDefaults.standard.string(forKey: key) != day
+        if let saved, saved.query == Self.todayQuery, saved.cards.isEmpty, !newDay || saved.hidden.isEmpty {
+            UserDefaults.standard.set(day, forKey: key)
+            return
+        }
+        var today = saved ?? SavedRiver(cards: [], query: nil, placed: [], folded: [], pinned: [], opened: [], hidden: [], icon: "sun.max", color: nil, place: nil)
+        today.query = Self.todayQuery
+        today.cards = []
+        if newDay { today.hidden = [] }
+        _ = try? engine.saveRiver(name: Self.todayRiver, river: today)
+        UserDefaults.standard.set(day, forKey: key)
         refreshSavedRivers()
     }
 

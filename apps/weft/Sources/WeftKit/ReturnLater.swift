@@ -41,6 +41,7 @@ extension GraphStore {
     /// river, and its two fields taken out. Asked when the graph opens and
     /// whenever the app comes to the front.
     public func bringBackDue(now: Date = Date()) {
+        ensureToday(now: now)
         // As the index has them, and as the notes open here say — newer than the index, just saved.
         var paths = Set(((try? engine.fieldValues(key: Self.returnsKey)) ?? [:]).keys)
         for (path, draft) in drafts where draft.editor.field(key: Self.returnsKey) != nil { paths.insert(path) }

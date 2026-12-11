@@ -9,7 +9,7 @@ enum SidebarPlace: Hashable {
 }
 
 extension GraphStore {
-    static let firstRivers = [homeRiver, inboxRiver, pinnedRiver]
+    static let firstRivers = [homeRiver, todayRiver, inboxRiver, pinnedRiver]
 
     /// The rivers saved, other than Inbox and Pinned, in the sidebar's order.
     var otherSavedRivers: [SavedRiverInfo] { savedRivers.filter { !Self.firstRivers.contains($0.name) } }

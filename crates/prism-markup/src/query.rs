@@ -44,6 +44,10 @@ pub enum Clause {
     Is(String),
     /// `is not: …`: the pages `is:` would leave out.
     IsNot(String),
+    /// `modified: today`, or `modified: 7 days` — pages changed since the
+    /// start of today, or of the day six days before it, by this device's
+    /// own clock.
+    Modified(String),
     /// `sort: title`, `created`, `modified`, or any field — by number
     /// where its values are numbers; `sort: -modified` for the reverse.
     Sort { key: String, descending: bool },
@@ -100,6 +104,7 @@ fn parse_clause(line: &str) -> Clause {
         "has" => Clause::Has(list()),
         "is" => Clause::Is(value.to_ascii_lowercase()),
         "is not" => Clause::IsNot(value.to_ascii_lowercase()),
+        "modified" => Clause::Modified(value.to_ascii_lowercase()),
         "sort" => match value.strip_prefix('-') {
             Some(key) => Clause::Sort { key: key.trim().to_owned(), descending: true },
             None => Clause::Sort { key: value.to_owned(), descending: false },
@@ -117,6 +122,7 @@ impl fmt::Display for Clause {
             Clause::Tag(v) => write!(f, "tag: {v}"),
             Clause::NotTag(v) => write!(f, "not tag: {v}"),
             Clause::Title(v) => write!(f, "title: {v}"),
+            Clause::Modified(v) => write!(f, "modified: {v}"),
             Clause::Text(v) => write!(f, "text: {v}"),
             Clause::LinksTo(v) => write!(f, "links to: {v}"),
             Clause::LinkedFrom(v) => write!(f, "linked from: {v}"),

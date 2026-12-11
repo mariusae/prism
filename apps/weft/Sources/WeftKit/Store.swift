@@ -19,7 +19,7 @@ public final class GraphStore {
     /// A river's emblem, wherever it is shown: its own icon; else Home's,
     /// the Inbox's and Pinned's symbol; else the first letter of its name.
     public static func riverEmblem(name: String?, title: String, icon: String?, color: String?) -> Emblem {
-        let symbol = name == homeRiver ? "house" : name == inboxRiver ? "tray" : name == pinnedRiver ? "pin" : nil
+        let symbol = name == homeRiver ? "house" : name == todayRiver ? "sun.max" : name == inboxRiver ? "tray" : name == pinnedRiver ? "pin" : nil
         if icon == nil, let symbol { return Emblem(symbol: symbol, color: EmblemColor(named: color)) }
         return Emblem(title: title, icon: icon, color: color)
     }
@@ -983,7 +983,7 @@ public final class GraphStore {
         let saved = savedRivers.map(\.name)
         let names = saved + rivers.compactMap(\.name).filter { !saved.contains($0) }
         // Home, Inbox and Pinned last: places a note is kept for a while, not where it belongs.
-        let kept = [Self.homeRiver, Self.inboxRiver, Self.pinnedRiver]
+        let kept = [Self.homeRiver, Self.todayRiver, Self.inboxRiver, Self.pinnedRiver]
         let ordered = names.filter { !kept.contains($0) } + names.filter { kept.contains($0) }
         return ordered.first { isIn($0, path: path) }
     }

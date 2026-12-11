@@ -126,6 +126,20 @@ enum Order {
 }
 
 /// Runs a query.
+/// `modified: today` is 0 days back, `modified: 7 days` 6: the days before
+/// today whose start the pages were changed since. `None` for what is not
+/// understood.
+fn days_back(when: &str) -> Option<u32> {
+    match when.trim() {
+        "today" => Some(0),
+        "yesterday" => Some(1),
+        when => {
+            let count = when.trim_end_matches('s').trim_end_matches(" day").trim().parse::<u32>().ok()?;
+            (count > 0).then(|| count - 1)
+        }
+    }
+}
+
 pub fn run(db: &Connection, query: &Query, options: &QueryOptions<'_>) -> Result<QueryResult> {
     let fill = |value: &str| value.replace("{this}", options.this.unwrap_or("{this}"));
     let resolve = |name: &str| -> Result<Option<String>> {
@@ -204,6 +218,14 @@ pub fn run(db: &Connection, query: &Query, options: &QueryOptions<'_>) -> Result
                     statement.condition("notes.path IN (SELECT path FROM note_fields WHERE key = ?)", [field.clone()]);
                 }
             }
+            Clause::Modified(when) => match days_back(when) {
+                // The start of a day, local, by SQLite's own reading of the clock and the zone.
+                Some(back) => statement.condition(
+                    "notes.path IN (SELECT path FROM prism_dates WHERE modified >= CAST(strftime('%s', 'now', 'localtime', 'start of day', ?, 'utc') AS INTEGER))",
+                    [format!("-{back} days")],
+                ),
+                None => statement.condition("0", []),
+            },
             Clause::Include(what) => archived_asked |= what == ARCHIVED,
             Clause::Is(what) | Clause::IsNot(what) => {
                 archived_asked |= what == ARCHIVED;

@@ -29,7 +29,6 @@ struct Sidebar: View {
             // Nothing stays chosen — the river shown is lit Weft's own way, not with the list's highlight.
             List(selection: Binding<Pick?>(get: { nil }, set: { pick($0) })) {
                 if let home = store.savedRivers.first(where: { $0.name == GraphStore.homeRiver }) { riverRow(home) }
-                row("Today", Emblem(symbol: "sun.max"), isShown: false, pick: .today)
                 ForEach(GraphStore.firstRivers.dropFirst(), id: \.self) { name in
                     if let saved = store.savedRivers.first(where: { $0.name == name }) { riverRow(saved) }
                 }
@@ -197,22 +196,16 @@ struct Sidebar: View {
         }
     }
 
-    /// A row of the sidebar, as the list's selection: a river's place, or today.
+    /// A row of the sidebar, as the list's selection: a river's place.
     enum Pick: Hashable {
         case place(SidebarPlace)
-        case today
     }
 
     private func pick(_ picked: Pick?) {
         switch picked {
         case .place(let place)?: withAnimation(.snappy(duration: 0.2)) { store.show(place) }
-        case .today?: today()
         case nil: break
         }
-    }
-
-    private func today() {
-        withAnimation(.snappy(duration: 0.28)) { store.open(name: QuickOpen.day(Date()), after: store.river.selected) }
     }
 
     private var foot: some View {

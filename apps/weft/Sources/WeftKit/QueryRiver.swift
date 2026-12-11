@@ -36,6 +36,8 @@ struct QuerySpec: Equatable {
     var notTags: [String] = []
     var linksTo = ""
     var saying = ""
+    /// `modified:` — `today`, `yesterday`, `7 days`: changed since then.
+    var changed = ""
     var limit: Int?
     /// Lines the form has no place for.
     var other: [String] = []
@@ -60,6 +62,7 @@ struct QuerySpec: Equatable {
             case "is not": for kind in listed { kinds[kind.lowercased()] = .not }
             case "links to" where linksTo.isEmpty: linksTo = value
             case "text" where saying.isEmpty: saying = value
+            case "modified" where changed.isEmpty: changed = value.lowercased()
             case "limit": limit = Int(value)
             default: other.append(line)
             }
@@ -77,6 +80,7 @@ struct QuerySpec: Equatable {
         if !link.isEmpty { parts.append("Linking to \(link)") }
         let words = saying.trimmingCharacters(in: .whitespaces)
         if !words.isEmpty { parts.append("“\(words)”") }
+        if let when = changedWords { parts.append(when) }
         return parts.isEmpty ? sort.label : parts.joined(separator: ", ")
     }
 
@@ -96,10 +100,23 @@ struct QuerySpec: Equatable {
         }
         if !linksTo.trimmingCharacters(in: .whitespaces).isEmpty { lines.append("links to: \(linksTo.trimmingCharacters(in: .whitespaces))") }
         if !saying.trimmingCharacters(in: .whitespaces).isEmpty { lines.append("text: \(saying.trimmingCharacters(in: .whitespaces))") }
+        if !changed.isEmpty { lines.append("modified: \(changed)") }
         lines.append(contentsOf: other)
         lines.append("sort: \(sort.rawValue)")
         if let limit, limit > 0 { lines.append("limit: \(limit)") }
         return lines.joined(separator: "\n")
+    }
+
+    /// `modified:`, in words: "Changed Today", "Changed in the Last 7 Days".
+    var changedWords: String? {
+        switch changed {
+        case "": return nil
+        case "today": return "Changed Today"
+        case "yesterday": return "Changed Since Yesterday"
+        default:
+            let count = Int(changed.split(separator: " ").first ?? "") ?? 0
+            return count == 1 ? "Changed Today" : count > 1 ? "Changed in the Last \(count) Days" : "Changed \(changed)"
+        }
     }
 
     /// What it finds, in a few words.
@@ -114,6 +131,7 @@ struct QuerySpec: Equatable {
         if !notTags.isEmpty { parts.append("Not tagged " + notTags.joined(separator: ", ")) }
         if !linksTo.isEmpty { parts.append("Linking to \(linksTo)") }
         if !saying.isEmpty { parts.append("Saying “\(saying)”") }
+        if let when = changedWords { parts.append(when) }
         if parts.isEmpty { parts.append("All notes") }
         parts.append(sort.label)
         return parts.joined(separator: " · ")

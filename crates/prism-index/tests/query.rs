@@ -221,3 +221,15 @@ fn a_to_do_is_a_note_with_an_open_checkbox() {
     assert_eq!(titles(&index, "is: task\nsort: title"), ["Open", "Round"]);
     assert_eq!(titles(&index, "is not: task\nsort: title"), ["Done", "Marked"]);
 }
+
+#[test]
+fn modified_asks_for_pages_changed_since_a_days_start() {
+    let (_dir, mut index) = graph();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    // Ada just now; Grace three days ago (and so not today, whatever the hour or zone).
+    index.set_unsaved(&[("notes/ada.md".into(), now), ("notes/grace.md".into(), now - 3 * 86400)]).unwrap();
+    assert_eq!(titles(&index, "modified: today"), ["Ada Lovelace"]);
+    assert_eq!(titles(&index, "modified: 7 days\nsort: -modified"), ["Ada Lovelace", "Grace Hopper"]);
+    assert_eq!(titles(&index, "modified: 1 day"), ["Ada Lovelace"]);
+    assert!(titles(&index, "modified: whenever").is_empty(), "not understood: nothing");
+}
