@@ -84,20 +84,16 @@ impl NoteKind {
         format!("{WEEKLY_DIR}/{week}.md")
     }
 
-    /// The title a page goes by when its file gives none: its day, its
-    /// week, or its file's name — "Untitled" for a name that is only an id.
-    pub fn fallback_title(path: &str) -> String {
+    /// What a page is called by its path alone: its day, its week, or its
+    /// file's name — "Untitled" for a name that says nothing.
+    pub fn path_title(path: &str) -> String {
         match NoteKind::of(path) {
             Some(NoteKind::Day(day)) => day.to_string(),
             Some(NoteKind::Week(week)) => week.to_string(),
+            _ if NoteKind::is_unnamed(path) => UNTITLED.to_owned(),
             _ => {
                 let name = path.rsplit('/').next().unwrap_or(path);
-                let stem = name.strip_suffix(".md").unwrap_or(name);
-                if is_ulid(stem) {
-                    "Untitled".to_owned()
-                } else {
-                    stem.to_owned()
-                }
+                name.strip_suffix(".md").unwrap_or(name).to_owned()
             }
         }
     }
@@ -117,31 +113,49 @@ pub fn is_ulid(text: &str) -> bool {
 }
 
 /// How many characters of its first words an untitled note is called by.
-pub const LABEL_LENGTH: usize = 80;
+pub const TITLE_LENGTH: usize = 80;
 
-/// What a note is called where it is shown — a row of a list, a folded
-/// card, a link to it. A titled note's title; an untitled one's first
-/// words: the first line of its body that says anything, its markup
-/// taken out, cut to [`LABEL_LENGTH`] characters. "Untitled", for one
-/// with nothing written in it.
+/// What a note with no name, and no words to call it by, is called.
+pub const UNTITLED: &str = "Untitled";
+
+/// What a note is called, wherever it is: the one rule, for a note read
+/// whole and for one being written in. Its heading, if it opens with one
+/// — but a day's or a week's page is always its date; else its file's
+/// name, if that says something; else the first words of its body, cut
+/// to [`TITLE_LENGTH`] characters; else "Untitled".
 ///
-/// `untitled_body` is the body of a note that has no title, `None` for
-/// one that has; `title` is asked only for the latter.
-pub fn label(untitled_body: Option<&Document>, title: impl FnOnce() -> String) -> String {
-    let Some(body) = untitled_body else { return title() };
+/// It is for showing and finding a note by, and may change with its
+/// words. What tells one note from another, and is written in links, is
+/// its file's name: [`NoteKind::link_name`].
+pub fn title(path: &str, heading: Option<String>, body: &Document) -> String {
+    if NoteKind::of(path).is_some_and(NoteKind::has_fixed_title) {
+        return NoteKind::path_title(path);
+    }
+    if let Some(heading) = heading {
+        return heading;
+    }
+    if !NoteKind::is_unnamed(path) {
+        return NoteKind::path_title(path);
+    }
     match first_words(&body.blocks) {
-        Some(words) if words.chars().count() > LABEL_LENGTH => format!("{}…", words.chars().take(LABEL_LENGTH).collect::<String>().trim_end()),
+        Some(words) if words.chars().count() > TITLE_LENGTH => format!("{}…", words.chars().take(TITLE_LENGTH).collect::<String>().trim_end()),
         Some(words) => words,
-        None => "Untitled".to_owned(),
+        None => UNTITLED.to_owned(),
     }
 }
 
-/// The first line that says anything, in the order the blocks are read.
+/// The first line that says anything, in the order the blocks are read,
+/// as it is shown: a rule of dashes, or a bracket left open, says nothing.
 fn first_words(blocks: &[Block]) -> Option<String> {
     blocks.iter().find_map(|block| {
-        let own = if block.kind == BlockKind::Code { None } else { block.text.lines().map(inline::plain_text).find(|line| !line.is_empty()) };
+        let own = if block.kind == BlockKind::Code { None } else { block.text.lines().map(inline::shown_text).find(|line| says_something(line)) };
         own.or_else(|| first_words(&block.children))
     })
+}
+
+/// Whether a line has a letter, a digit or an emoji in it.
+fn says_something(line: &str) -> bool {
+    line.chars().any(|c| c.is_alphanumeric() || c >= '\u{1F000}')
 }
 
 /// The key two names are compared by: links find pages "case aside", and
@@ -289,23 +303,22 @@ impl Note {
         self.frontmatter.as_ref().and_then(|f| f.text(key))
     }
 
-    /// Whether a frontmatter flag is set.
     /// Whether the note was never given a title: it has no first
     /// heading, and its file's name says nothing either (see
-    /// [`NoteKind::is_unnamed`]). Such a note is shown without a title,
-    /// and called by its first words where it must be called something.
+    /// [`NoteKind::is_unnamed`]). Its title is then its first words,
+    /// which its card, showing those words, does not say over them.
     pub fn is_untitled(&self, path: &str) -> bool {
         self.title_heading().is_none() && NoteKind::is_unnamed(path)
     }
 
     /// Every name the note is found and linked by, the first its own:
-    /// its title — or, never having been given one, its first words —
-    /// and then its aliases. A note with no title and nothing written
-    /// has no name of its own: there is nothing to call it by, and
+    /// its title, and then its aliases. A note with no title and no
+    /// words has no name of its own: there is nothing to call it by, and
     /// "Untitled" is what many are shown as, not what one is named.
     pub fn names(&self, path: &str) -> Vec<String> {
         let meta = self.meta(path);
-        let own = if self.is_untitled(path) { (!self.body.is_blank()).then(|| self.label(path)) } else { Some(meta.title.clone()) };
+        let nameless = self.is_untitled(path) && first_words(&self.body.blocks).is_none();
+        let own = (!nameless).then(|| meta.title.clone());
         let mut names: Vec<String> = own.into_iter().collect();
         names.extend(meta.aliases);
         let mut seen = std::collections::HashSet::new();
@@ -313,12 +326,7 @@ impl Note {
         names
     }
 
-    /// What the note is called where it is shown: its title — or, never
-    /// having been given one, its first words. See [`label`].
-    pub fn label(&self, path: &str) -> String {
-        label(self.is_untitled(path).then_some(&self.body), || self.title(path))
-    }
-
+    /// Whether a frontmatter flag is set.
     pub fn flag(&self, key: &str) -> bool {
         self.frontmatter.as_ref().is_some_and(|f| f.flag(key))
     }
@@ -328,16 +336,15 @@ impl Note {
         self.body.blocks.first().filter(|b| b.kind == BlockKind::Heading(1) && !b.text.trim().is_empty())
     }
 
-    /// The note's title: its first `# Heading`, else what its file is
-    /// called. A day's or a week's page is always titled by its date.
+    /// The title written in the note: its first heading's words, if it
+    /// opens with one.
+    pub fn heading(&self) -> Option<String> {
+        self.title_heading().map(|heading| inline::plain_text(heading.text.trim_end_matches('#')))
+    }
+
+    /// What the note is called: see [`title`].
     pub fn title(&self, path: &str) -> String {
-        if NoteKind::of(path).is_some_and(NoteKind::has_fixed_title) {
-            return NoteKind::fallback_title(path);
-        }
-        match self.title_heading() {
-            Some(heading) => inline::plain_text(heading.text.trim_end_matches('#')),
-            None => NoteKind::fallback_title(path),
-        }
+        title(path, self.heading(), &self.body)
     }
 
     /// What the note says about itself, for a note kept at `path`.
@@ -461,7 +468,7 @@ impl Note {
         }
         let title = match self.title_heading() {
             Some(heading) => heading.text.trim_end_matches('#').trim().to_owned(),
-            None => self.label(path),
+            None => self.title(path),
         };
         let mut row = Block::bullet(title);
         row.children = self.body.blocks.iter().skip(usize::from(self.title_heading().is_some())).cloned().collect();
@@ -702,22 +709,30 @@ mod tests {
         let path = "notes/untitled-2026-11-10-135831-jmgs.md";
         let note = Note::parse("---\npinned: true\n---\n- ![](assets/pasted.png)\n- [ ] And *also*: [[semantic search]]\n");
         assert!(note.is_untitled(path));
-        assert_eq!(note.label(path), "And also: semantic search");
-        // Still answered to by its file's name, which is what links to it say.
-        assert_eq!(note.title(path), "untitled-2026-11-10-135831-jmgs");
+        assert_eq!(note.title(path), "And also: semantic search");
+        // What links to it say is its file's name, whatever it is called.
+        assert_eq!(NoteKind::link_name(path), Some("untitled-2026-11-10-135831-jmgs"));
         // A heading titles it, whatever its file is called; so does a name that says something.
         assert!(!Note::parse("# Plans\n\nwords\n").is_untitled(path));
-        assert_eq!(Note::parse("# Plans\n\nwords\n").label(path), "Plans");
+        assert_eq!(Note::parse("# Plans\n\nwords\n").title(path), "Plans");
         assert!(!note.is_untitled("notes/semantic-search.md"));
-        assert_eq!(note.label("notes/semantic-search.md"), "semantic-search");
+        assert_eq!(note.title("notes/semantic-search.md"), "semantic-search");
         assert!(!note.is_untitled("daily/2026-11-10.md"));
         // Nothing written, or only a picture: nothing to call it by.
-        assert_eq!(Note::parse("").label("notes/untitled.md"), "Untitled");
-        assert_eq!(Note::parse("![](a.png)\n").label("notes/01JBXK3T6Y8Q2ZP4M9V7C5R0WD.md"), "Untitled");
+        assert_eq!(Note::parse("").title("notes/untitled.md"), "Untitled");
+        assert_eq!(Note::parse("![](a.png)\n").title("notes/01JBXK3T6Y8Q2ZP4M9V7C5R0WD.md"), "Untitled");
         // Code is not words; long words are cut.
-        assert_eq!(Note::parse("```\nlet x = 1;\n```\nafter\n").label(path), "after");
-        let long = Note::parse(&"word ".repeat(40)).label(path);
-        assert!(long.ends_with('…') && long.chars().count() <= LABEL_LENGTH + 1, "{long}");
+        assert_eq!(Note::parse("```\nlet x = 1;\n```\nafter\n").title(path), "after");
+        let long = Note::parse(&"word ".repeat(40)).title(path);
+        assert!(long.ends_with('…') && long.chars().count() <= TITLE_LENGTH + 1, "{long}");
+        // A rule of dashes or a bracket left open says nothing; a kept space is a space; an emoji is something.
+        assert_eq!(Note::parse("- ----------\n- [[[\n- wrap the link.&#32;\n").title(path), "wrap the link.");
+        assert_eq!(Note::parse("- 🎉\n- after\n").title(path), "🎉");
+        assert!(Note::parse("- ![](a.png)\n").names(path).is_empty());
+        // An address is read as the editor shows it; a day linked to, as its date.
+        assert_eq!(Note::parse("- https://www.example.com/pub/fos.pdf?a=b#c\n").title(path), "example.com/pub/fos.pdf");
+        assert_eq!(Note::parse("- <https://example.com/>\n").title(path), "example.com");
+        assert_eq!(Note::parse("- from [[2026-11-12]]\n").title(path), "from Nov 12, 2026");
         // A `title:` field is a field, and no title.
         let fielded = Note::parse("---\ntitle: A Field\n---\n# From Heading\n");
         assert_eq!(fielded.title("notes/x.md"), "From Heading");

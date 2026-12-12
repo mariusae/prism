@@ -220,8 +220,8 @@ impl Session {
         }
     }
 
-    /// The title the note's first heading gives, its markup taken out.
-    pub fn title(&self) -> Option<String> {
+    /// The title written in the note: its first heading's words, its markup taken out.
+    pub fn heading(&self) -> Option<String> {
         let line = self.heading.lines().find(|line| !line.trim().is_empty())?;
         let words = line.strip_prefix("# ")?.trim();
         (!words.is_empty()).then(|| inline::plain_text(words.trim_end_matches('#')))
@@ -230,16 +230,12 @@ impl Session {
     /// Whether the note, kept at `path`, was never given a title: see
     /// [`Note::is_untitled`](crate::Note::is_untitled).
     pub fn is_untitled(&self, path: &str) -> bool {
-        self.title().is_none() && crate::NoteKind::is_unnamed(path)
+        self.heading().is_none() && crate::NoteKind::is_unnamed(path)
     }
 
-    /// What the note, kept at `path`, is called where it is shown: its
-    /// title, or its first words. See [`label`](crate::note::label).
-    pub fn label(&self, path: &str) -> String {
-        crate::note::label(self.is_untitled(path).then_some(&self.body), || {
-            let fixed = crate::NoteKind::of(path).is_some_and(crate::NoteKind::has_fixed_title);
-            self.title().filter(|_| !fixed).unwrap_or_else(|| crate::NoteKind::fallback_title(path))
-        })
+    /// What the note, kept at `path`, is called. See [`title`](crate::note::title).
+    pub fn title(&self, path: &str) -> String {
+        crate::note::title(path, self.heading(), &self.body)
     }
 
     /// The words a note with no title could be titled by: its first
@@ -2621,7 +2617,7 @@ mod tests {
         // A line that goes on keeps what it went on to say; a heading gives its words.
         let mut text = Session::new("# A title typed\n\nAnd the rest.\n");
         // Read as its title already: nothing left to take but the rest.
-        assert_eq!(text.title().as_deref(), Some("A title typed"));
+        assert_eq!(text.heading().as_deref(), Some("A title typed"));
         let mut plain = Session::new("First words\nsecond line\n\nmore\n");
         assert_eq!(plain.take_first_line().as_deref(), Some("First words"));
         assert_eq!(plain.markdown(), "second line\n\nmore\n");
@@ -2651,7 +2647,7 @@ mod tests {
     fn a_heading_after_blank_lines_is_still_the_title() {
         let source = "---\nicon: link\n---\n\n# Cerebras on X\n\n- URL: <https://example.com>\n";
         let mut session = Session::new(source);
-        assert_eq!(session.title().as_deref(), Some("Cerebras on X"));
+        assert_eq!(session.heading().as_deref(), Some("Cerebras on X"));
         assert_eq!(session.text(), "URL: https://example.com");
         assert_eq!(session.markdown(), source);
         session.set_title("Cerebras");
@@ -2662,10 +2658,10 @@ mod tests {
     fn a_note_opens_and_closes_as_it_was_in_either_mode() {
         let session = Session::new(NOTE);
         assert_eq!(session.markdown(), NOTE);
-        assert_eq!(session.title().as_deref(), Some("Project Atlas"));
+        assert_eq!(session.heading().as_deref(), Some("Project Atlas"));
         assert_eq!(Session::new("").text(), "");
         assert_eq!(Session::new("").markdown(), "");
-        assert_eq!(Session::new("- a day\n").title(), None);
+        assert_eq!(Session::new("- a day\n").heading(), None);
     }
 
     #[test]
@@ -3052,7 +3048,7 @@ mod tests {
         session.frontmatter_mut().remove("pinned");
         session.drop_empty_frontmatter();
         assert_eq!(session.markdown(), "# Atlas Reborn\n\n- no title yet\n");
-        assert_eq!(session.title().as_deref(), Some("Atlas Reborn"));
+        assert_eq!(session.heading().as_deref(), Some("Atlas Reborn"));
     }
 
     #[test]

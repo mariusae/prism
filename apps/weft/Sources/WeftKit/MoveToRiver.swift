@@ -52,7 +52,7 @@ extension GraphStore {
         guard !cards.isEmpty else { return }
         for card in cards { draft(path: card.path, title: card.title).saveNow() }
         let here = river.cards
-        let said = cards.count == 1 ? "“\(label(path: cards[0].path, title: cards[0].title))”" : "\(cards.count) cards"
+        let said = cards.count == 1 ? "“\(title(of: cards[0].path, or: cards[0].title))”" : "\(cards.count) cards"
         let verb = copying ? "Copied" : "Moved"
         switch target {
         case .open(let id):

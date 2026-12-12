@@ -41,7 +41,7 @@ struct ReaderPanel: View {
         return store.sources(path: place.path)
     }
 
-    private var label: String { store.label(path: place.path, title: place.title) }
+    private var label: String { store.title(of: place.path, or: place.title) }
     private var inInbox: Bool { store.isInInbox(place.path) }
 
     var body: some View {

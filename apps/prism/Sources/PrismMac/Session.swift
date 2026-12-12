@@ -174,7 +174,7 @@ final class Session {
     func name(of path: String) -> (title: String, detail: String?) {
         if let day = GraphPaths.day(fromDailyPath: path) { return (DayNames.title(day), day == .today ? "Today" : nil) }
         if let week = GraphPaths.week(fromWeeklyPath: path) { return ("Week \(week.week)", DayNames.weekRange(week)) }
-        return (notebook.page(path)?.label ?? (path as NSString).deletingPathExtension.components(separatedBy: "/").last ?? path, nil)
+        return (notebook.page(path)?.title ?? (path as NSString).deletingPathExtension.components(separatedBy: "/").last ?? path, nil)
     }
 
     // MARK: Finding

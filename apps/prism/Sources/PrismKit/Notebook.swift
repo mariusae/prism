@@ -21,13 +21,23 @@ public struct NoteEntry: Hashable, Sendable {
     /// The notes its frontmatter `related:` names.
     public var related: [String] = []
     public var isUntitled = false
+    /// What a link to it is written with.
+    public var linkText: String
 
     public init(path: String, title: String, modified: Date) {
         self.path = path
         self.title = title
+        linkText = title
         self.modified = modified
         day = GraphPaths.day(fromDailyPath: path)
     }
+}
+
+extension PageInfo {
+    /// What a link to the page is written with: its title — but a day's or
+    /// a week's date as its file has it, and the file's name for a note
+    /// never given a title, whose first words change.
+    public var linkText: String { isUntitled || kind != "note" ? name : title }
 }
 
 /// A frontmatter flag as Prism writes it, and how it reads one: `true`,
@@ -89,6 +99,7 @@ public final class Notebook {
         var entry = NoteEntry(path: path, title: page.title, modified: Date(timeIntervalSince1970: TimeInterval(page.modified ?? page.created ?? 0)))
         entry.isPrivate = page.isPrivate
         entry.isUntitled = page.isUntitled
+        entry.linkText = page.linkText
         let fields = Dictionary(((try? engine.fields(path: path)) ?? []).map { ($0.key.lowercased(), $0.values) }, uniquingKeysWith: { a, _ in a })
         entry.aliases = fields["aliases"] ?? []
         entry.isInInbox = Flag.isSet(fields["inbox"])

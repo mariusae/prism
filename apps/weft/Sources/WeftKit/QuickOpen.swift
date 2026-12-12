@@ -144,7 +144,7 @@ struct QuickOpen: View {
         ScrollView {
             if let preview {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(store.label(path: preview.path, title: store.knownTitle(preview.path) ?? QuickOpen.pageName(preview.path)))
+                    Text(store.title(of: preview.path))
                         .font(.system(size: 17, weight: .semibold)).foregroundStyle(Color.inkText)
                     Text(preview.text.isEmpty ? "Nothing written yet" : preview.text)
                         .font(.system(size: 13)).foregroundStyle(preview.text.isEmpty ? Color.inkFaint : Color.inkSecondary)
@@ -167,7 +167,7 @@ struct QuickOpen: View {
         let file = (try? store.engine.read(path: path)) ?? nil
         var text = Self.plain(file ?? "")
         // Its title is said above it: not again as its first line.
-        let title = store.knownTitle(path) ?? ""
+        let title = store.title(of: path)
         if let first = text.split(separator: "\n", maxSplits: 1).first, !title.isEmpty, first.trimmingCharacters(in: .whitespaces) == title {
             text = String(text.dropFirst(first.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -247,7 +247,7 @@ struct QuickOpen: View {
         let place = store.openPlace(of: page.path)
         let river = place.map { store.title(of: store.rivers[$0.river]) } ?? store.home(of: page.path)
         let shown = river.map { "In \($0)  ⌘↩" }
-        var row = Row(id: "page:\(page.path)\(snippet == nil ? "" : ":text")", symbol: symbol(forKind: page.kind), name: page.label, detail: shown ?? detail ?? when(page), snippet: snippet, path: page.path, emblem: snippet == nil ? store.emblem(page) : nil) {
+        var row = Row(id: "page:\(page.path)\(snippet == nil ? "" : ":text")", symbol: symbol(forKind: page.kind), name: page.title, detail: shown ?? detail ?? when(page), snippet: snippet, path: page.path, emblem: snippet == nil ? store.emblem(page) : nil) {
             $0.open(page: page, after: $0.river.selected)
         }
         if river != nil { row.goTo = { $0.goToNote(path: page.path, title: page.title) } }
@@ -267,7 +267,7 @@ struct QuickOpen: View {
 
     /// A card of the river shown, to go to where it stands.
     private func card(_ card: Card, snippet: String? = nil) -> Row {
-        let label = store.label(path: card.path, title: card.title)
+        let label = store.title(of: card.path, or: card.title)
         return Row(id: "card:\(card.id)\(snippet == nil ? "" : ":text")", symbol: "doc.text", name: label, detail: snippet == nil ? "In this river" : "", snippet: snippet, path: card.path, emblem: snippet == nil ? store.emblem(path: card.path, title: card.title) : nil) { store in
             store.leaving()
             withAnimation(.snappy(duration: 0.24)) { store.river.reveal(card.id) }
@@ -351,7 +351,7 @@ struct QuickOpen: View {
                 top.append(Row(id: "day:\(when.name)", symbol: "calendar", name: when.said, detail: when.name) { $0.open(name: when.name, after: $0.river.selected) })
             }
             // The river's own notes come first: what is open is what is most often meant.
-            let here = store.river.all.filter { Self.names(store.label(path: $0.path, title: $0.title), name) }.prefix(4)
+            let here = store.river.all.filter { Self.names(store.title(of: $0.path, or: $0.title), name) }.prefix(4)
             top += here.map { card($0) }
             // Rivers called so: the tab that has one, or a saved one opened in a tab of its own.
             top += rivers(named: name)
@@ -359,12 +359,12 @@ struct QuickOpen: View {
             let completed = ((try? store.engine.complete(typed: name, limit: 8)) ?? []).filter { !open.contains($0.path) }
             let pages = completed
             // Notes of one title are told apart by their files' names.
-            let shared = store.sharedLabels(among: pages)
+            let shared = store.sharedTitles(among: pages)
             top += pages.map { found in
-                page(found, detail: shared.contains(found.label) ? linkName(path: found.path).map { "\($0) · \(when(found))" } : nil)
+                page(found, detail: shared.contains(found.title) ? linkName(path: found.path).map { "\($0) · \(when(found))" } : nil)
             }
             let key = nameKey(name: name)
-            if !pages.contains(where: { nameKey(name: $0.label) == key || nameKey(name: $0.title) == key }), !here.contains(where: { nameKey(name: store.label(path: $0.path, title: $0.title)) == key }), store.resolve(name)?.exists != true {
+            if !pages.contains(where: { nameKey(name: $0.title) == key || nameKey(name: $0.name) == key }), !here.contains(where: { nameKey(name: store.title(of: $0.path, or: $0.title)) == key }), store.resolve(name)?.exists != true {
                 top.append(Row(id: "new", symbol: "plus", name: "New note “\(name)”", detail: "↩") { _ = $0.newPage(title: name) })
             }
             found.append(Section(id: "names", title: nil, rows: top))
@@ -374,7 +374,7 @@ struct QuickOpen: View {
                 found.append(Section(id: "rows", title: "In This River", rows: rows.map { line in
                     let card = store.river.card(line.card)
                     return Row(id: "row:\(line.id)", symbol: line.done == true ? "checkmark.square" : line.done == false ? "square" : "list.bullet.indent", name: line.words,
-                               detail: card.map { store.label(path: $0.path, title: $0.title) } ?? "", path: card?.path) { store in
+                               detail: card.map { store.title(of: $0.path, or: $0.title) } ?? "", path: card?.path) { store in
                         store.goToRow(card: line.card, index: line.row ?? 0)
                     }
                 }))
@@ -424,7 +424,7 @@ struct QuickOpen: View {
         let tasks = (try? store.engine.openTasks()) ?? []
         let rows = tasks.prefix(60).enumerated().map { index, task in
             Row(id: "task:\(index)", symbol: "circle", name: inlinePlainText(text: task.text), detail: Self.pageName(task.path), path: task.path) { store in
-                let title = ((try? store.engine.page(path: task.path)) ?? nil)?.title ?? task.path
+                let title = store.title(of: task.path)
                 store.show(path: task.path, title: title, after: store.river.selected)
                 store.rememberRivers()
             }

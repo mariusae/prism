@@ -91,7 +91,7 @@ public struct ContentView: View {
     /// What is being moved, as the picker's heading says it.
     private func movingLabel(_ moving: GraphStore.MovingCards) -> String {
         guard moving.ids.count == 1, let card = moving.river.card(moving.ids[0]) else { return "\(moving.ids.count) cards" }
-        return "“\(store.label(path: card.path, title: card.title))”"
+        return "“\(store.title(of: card.path, or: card.title))”"
     }
 
     public var body: some View {
@@ -164,7 +164,7 @@ public struct ContentView: View {
                             .help("Back (⌘[)")
                             .contextMenu {
                                 ForEach(Array(store.backPlaces.reversed().enumerated()), id: \.element.id) { index, place in
-                                    Button(place.title) { store.goBack(index + 1) }
+                                    Button(store.title(of: place)) { store.goBack(index + 1) }
                                 }
                             }
                         Button { withAnimation(.snappy(duration: 0.24)) { store.goForward() } } label: { Label("Forward", systemImage: "chevron.right") }
@@ -172,7 +172,7 @@ public struct ContentView: View {
                             .help("Forward (⌘])")
                             .contextMenu {
                                 ForEach(Array(store.forwardPlaces.reversed().enumerated()), id: \.element.id) { index, place in
-                                    Button(place.title) { store.goForward(index + 1) }
+                                    Button(store.title(of: place)) { store.goForward(index + 1) }
                                 }
                             }
                         // Home: always somewhere to go back to.
@@ -301,7 +301,7 @@ struct RiverTitle: View {
                 Rectangle().fill(Color.inkRule).frame(width: 1, height: 16)
                 HStack(spacing: 7) {
                     EmblemView(store.emblem(path: card.path, title: card.title), size: 16, quiet: Color.inkSecondary)
-                    Text(store.label(path: card.path, title: card.title))
+                    Text(store.title(of: card.path, or: card.title))
                         .font(.system(size: 13))
                         .foregroundStyle(Color.inkText)
                         .lineLimit(1)
@@ -314,7 +314,7 @@ struct RiverTitle: View {
                     river.selected = id
                     river.scrollTarget = (id, (river.scrollTarget?.tick ?? 0) + 1)
                 }
-                .help("To the top of \(store.label(path: card.path, title: card.title))")
+                .help("To the top of \(store.title(of: card.path, or: card.title))")
                 .transition(.opacity)
                 .id(id)
             }
@@ -336,7 +336,7 @@ struct RiverLook: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                EmblemView(Emblem(title: name.isEmpty ? river.title : name, icon: river.icon, color: river.color), size: 24)
+                EmblemView(Emblem(title: name.isEmpty ? store.title(of: river) : name, icon: river.icon, color: river.color), size: 24)
                 TextField("Name this river to save it", text: $name)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14, weight: .semibold))
@@ -345,7 +345,7 @@ struct RiverLook: View {
             .padding(.horizontal, 14)
             .padding(.top, 14)
             EmblemPicker(
-                title: name.isEmpty ? river.title : name,
+                title: name.isEmpty ? store.title(of: river) : name,
                 icon: Binding(get: { river.icon }, set: { river.icon = $0; keep() }),
                 color: Binding(get: { river.color }, set: { river.color = $0; keep() })
             )

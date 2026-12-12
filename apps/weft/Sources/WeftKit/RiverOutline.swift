@@ -41,7 +41,7 @@ enum RiverOutline {
             if !targets.isEmpty {
                 editor.setLinkLabels(labels: Dictionary(uniqueKeysWithValues: targets.map { ($0, riverName(linkTarget: $0) ?? store.linkLabel($0) ?? $0) }))
             }
-            return Outline(card: card.id, title: store.label(path: card.path, title: card.title), emblem: store.emblem(path: card.path, title: card.title), rows: editor.outline())
+            return Outline(card: card.id, title: store.title(of: card.path, or: card.title), emblem: store.emblem(path: card.path, title: card.title), rows: editor.outline())
         }
     }
 

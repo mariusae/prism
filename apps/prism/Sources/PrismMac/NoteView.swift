@@ -206,7 +206,7 @@ final class NoteView: NSView, ColumnBlock {
     }
 
     private func showTitle() {
-        let title = draft.editor.title() ?? ""
+        let title = draft.editor.heading() ?? ""
         titleField.attributedStringValue = Self.titleText(title, metrics: metrics)
         titleField.isHidden = title.isEmpty
         needsLayout = true

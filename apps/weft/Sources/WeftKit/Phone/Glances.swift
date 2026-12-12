@@ -43,7 +43,7 @@ enum Glances {
         // Today's note, once there is one.
         var today: Glance.Note?
         if let page = store.resolve(Days.name(now)), page.exists {
-            let title = ((try? store.engine.page(path: page.path)) ?? nil)?.title ?? Days.name(now)
+            let title = store.title(of: page.path, or: Days.name(now))
             today = note(store, path: page.path, title: title, rows: todayRows)
         }
         // The open to-dos, each with the name of the note it is in.
@@ -51,8 +51,7 @@ enum Glances {
         var names: [String: String] = [:]
         let toDos = tasks.prefix(toDosListed).map { task in
             let name = names[task.path] ?? {
-                let title = ((try? store.engine.page(path: task.path)) ?? nil)?.title ?? task.path
-                let label = store.label(path: task.path, title: title)
+                let label = store.title(of: task.path)
                 names[task.path] = label
                 return label
             }()
@@ -105,7 +104,7 @@ enum Glances {
         let outline = editor.outline().prefix(rows).map { row in
             Glance.Row(index: row.index, depth: Int(row.depth), words: row.words, heading: row.heading != nil, done: row.done)
         }
-        return Glance.Note(path: path, title: store.label(path: path, title: title), symbol: emblem.symbol, color: emblem.color?.rawValue, rows: Array(outline))
+        return Glance.Note(path: path, title: store.title(of: path, or: title), symbol: emblem.symbol, color: emblem.color?.rawValue, rows: Array(outline))
     }
 }
 
@@ -143,7 +142,7 @@ extension PhoneSession {
             asked = .toDos
         case "note":
             guard let path = query["path"], !path.isEmpty else { return }
-            let title = ((try? store.engine.page(path: path)) ?? nil)?.title ?? path
+            let title = store.title(of: path)
             let river = store.river
             if let card = river.all.first(where: { $0.path == path }) {
                 river.reveal(card.id)

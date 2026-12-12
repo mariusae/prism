@@ -128,8 +128,8 @@ fn note_label(path: &str, source: Option<&str>) -> Option<String> {
         NoteKind::Note => {
             let stem = path.rsplit('/').next()?.strip_suffix(".md")?;
             let fallback = humanize(stem);
-            let titled =
-                note.filter(|n| n.field("title").is_some_and(|t| !t.trim().is_empty()) || n.title_heading().is_some()).map(|n| collapse(&n.title(path)));
+            // Titled, or with no name at all: what it is called. Else its file's name, as words.
+            let titled = note.filter(|n| n.title_heading().is_some() || NoteKind::is_unnamed(path)).map(|n| collapse(&n.title(path)));
             titled.filter(|t| !t.is_empty()).or(Some(fallback)).filter(|label| !label.is_empty())
         }
     }
@@ -187,6 +187,7 @@ mod tests {
         assert_eq!(describe(&[note(Action::Delete, "notes/atlas.md", "---\ntitle: a field\n---\n# Heading\n")]), "Delete Heading");
         assert_eq!(describe(&[note(Action::Update, "notes/my-project_notes.md", "no heading\n")]), "Update My Project Notes");
         assert_eq!(describe(&[note(Action::Update, "notes/McKinsey-notes.md", "")]), "Update McKinsey notes");
+        assert_eq!(describe(&[note(Action::Update, "notes/2026-11-23-205301.md", "- Formal Methods\n- Tianyin\n")]), "Update Formal Methods");
         assert_eq!(describe(&[note(Action::Add, "weekly/2026-W44.md", "- plan\n")]), "Add weekly note for 2026-W44");
     }
 

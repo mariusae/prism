@@ -356,7 +356,7 @@ final class PhoneFeaturesTests: XCTestCase {
         // Stamped with the day it was made, as every new note is.
         XCTAssertEqual(try store.engine.read(path: card.path), "---\nrelated:\n  - \(Days.name(Date()))\n---\n- Buy milk, and bread.\n")
         XCTAssertNil(store.river.writing)
-        XCTAssertEqual(store.draft(path: card.path, title: card.title).label, "Buy milk, and bread.")
+        XCTAssertEqual(store.draft(path: card.path, title: card.title).title, "Buy milk, and bread.")
         // One typed is opened to be written in, as before.
         let typed = try XCTUnwrap(store.newNote())
         XCTAssertEqual(store.river.writing, typed.id)

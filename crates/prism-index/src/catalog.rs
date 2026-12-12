@@ -19,6 +19,8 @@ pub struct Catalog;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteRow {
     pub path: String,
+    /// What it is called: see `prism_markup::note::title`. What links to
+    /// it say is its file's name, `NoteKind::link_name`.
     pub title: String,
     /// `day`, `week` or `note`.
     pub kind: String,
@@ -34,11 +36,7 @@ pub struct NoteRow {
     /// When it was last changed: its file's time while it holds something
     /// not yet committed, else the last commit that changed it.
     pub modified: Option<i64>,
-    /// What it is shown as called: its title, or — for a note never
-    /// given one — its first words. See `prism_markup::note::label`.
-    pub label: String,
-    /// Whether it was never given a title. Its `title` is then its
-    /// file's name: what a link to it says, and nothing to show.
+    /// Whether it was never given a title: its `title` is its first words.
     pub untitled: bool,
 }
 
@@ -84,25 +82,23 @@ impl Index for Catalog {
     }
 
     fn version(&self) -> u32 {
-        6
+        7
     }
 
     fn create(&self, tx: &Transaction<'_>) -> Result<()> {
         // Earlier versions' tables had other columns.
-        if column_exists(tx, "notes", "path")? && !column_exists(tx, "notes", "label")? {
+        if column_exists(tx, "notes", "path")? && (column_exists(tx, "notes", "label")? || !column_exists(tx, "notes", "untitled")?) {
             tx.execute_batch("DROP TABLE notes; DROP TABLE IF EXISTS note_tags; DROP TABLE IF EXISTS note_fields;")?;
         }
-        // Pages were once listed by their titles; they are listed by what they are shown as called.
-        tx.execute_batch("DROP INDEX IF EXISTS notes_title;")?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS notes (
                  path TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL,
                  private INTEGER NOT NULL, conflicted INTEGER NOT NULL, blank INTEGER NOT NULL,
-                 -- What it is shown as called: its title, or an untitled note's first words.
-                 label TEXT NOT NULL, untitled INTEGER NOT NULL
+                 -- Never given a title: it is called by its first words.
+                 untitled INTEGER NOT NULL
              ) WITHOUT ROWID;
              -- Pages in the order they are listed in.
-             CREATE INDEX IF NOT EXISTS notes_label ON notes (label COLLATE NOCASE, path);
+             CREATE INDEX IF NOT EXISTS notes_title ON notes (title COLLATE NOCASE, path);
              CREATE INDEX IF NOT EXISTS notes_conflicted ON notes (path) WHERE conflicted;
              -- Every name a page answers to. rank: -1 its file's name; 0 its title, or an untitled note's first words; 1 an alias.
              CREATE TABLE IF NOT EXISTS note_names (key TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, rank INTEGER NOT NULL);
@@ -146,8 +142,8 @@ impl Index for Catalog {
         };
         let conflicted = file.text().is_some_and(prism_sync::conflict::detect);
         tx.execute(
-            "INSERT INTO notes (path, title, kind, private, conflicted, blank, label, untitled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![file.path, meta.title, kind, meta.private, conflicted, note.body.is_blank(), note.label(file.path), note.is_untitled(file.path)],
+            "INSERT INTO notes (path, title, kind, private, conflicted, blank, untitled) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![file.path, meta.title, kind, meta.private, conflicted, note.body.is_blank(), note.is_untitled(file.path)],
         )?;
         let mut insert_name = tx.prepare_cached("INSERT INTO note_names (key, name, path, rank) VALUES (?1, ?2, ?3, ?4)")?;
         let mut insert_word = tx.prepare_cached("INSERT INTO name_words (suffix, path, score) VALUES (?1, ?2, ?3)")?;
@@ -197,15 +193,14 @@ pub(crate) fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<NoteRow> {
         blank: row.get(5)?,
         created: row.get(6)?,
         modified: row.get(7)?,
-        label: row.get(8)?,
-        untitled: row.get(9)?,
+        untitled: row.get(8)?,
     })
 }
 
 /// A page's row, with the times that apply to it.
 pub(crate) const COLUMNS: &str = "notes.path, notes.title, notes.kind, notes.private, notes.conflicted, notes.blank,
      (SELECT created FROM prism_dates WHERE prism_dates.path = notes.path), (SELECT modified FROM prism_dates WHERE prism_dates.path = notes.path),
-     notes.label, notes.untitled";
+     notes.untitled";
 
 /// The pages this connection may see: see [`crate::show_private`].
 pub(crate) const SEEN: &str = "(notes.private = 0 OR (SELECT shows_private FROM temp.prism_scope))";
@@ -218,7 +213,7 @@ impl Catalog {
 
     /// Every page, by title.
     pub fn all(db: &Connection) -> Result<Vec<NoteRow>> {
-        let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM notes WHERE {SEEN} ORDER BY label COLLATE NOCASE, path"))?;
+        let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM notes WHERE {SEEN} ORDER BY title COLLATE NOCASE, path"))?;
         let rows = statement.query_map([], row)?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
@@ -323,7 +318,7 @@ impl Catalog {
              WHERE {SEEN}
              ORDER BY notes.path IN (SELECT path FROM note_fields WHERE key = 'archived' AND position = 0
                    AND trim(value) != '' AND lower(trim(value)) NOT IN ('false', 'no', 'off', '0', 'n')),
-               found.score, coalesce((SELECT modified FROM prism_dates WHERE prism_dates.path = notes.path), 0) DESC, notes.label COLLATE NOCASE, notes.path
+               found.score, coalesce((SELECT modified FROM prism_dates WHERE prism_dates.path = notes.path), 0) DESC, notes.title COLLATE NOCASE, notes.path
              LIMIT ?3"
         ))?;
         let rows = statement.query_map(params![key, format!("{key}{}", char::MAX), limit as i64], row)?.collect::<rusqlite::Result<_>>()?;
@@ -333,7 +328,7 @@ impl Catalog {
     /// The pages left holding a conflict for a person to settle.
     pub fn conflicted(db: &Connection) -> Result<Vec<NoteRow>> {
         let mut statement =
-            db.prepare(&format!("SELECT {COLUMNS} FROM notes INDEXED BY notes_conflicted WHERE conflicted AND {SEEN} ORDER BY label COLLATE NOCASE, path"))?;
+            db.prepare(&format!("SELECT {COLUMNS} FROM notes INDEXED BY notes_conflicted WHERE conflicted AND {SEEN} ORDER BY title COLLATE NOCASE, path"))?;
         let rows = statement.query_map([], row)?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
     }
@@ -343,7 +338,7 @@ impl Catalog {
     pub fn tagged(db: &Connection, tag: &str) -> Result<Vec<NoteRow>> {
         let mut statement = db.prepare(&format!(
             "SELECT {COLUMNS} FROM notes WHERE {SEEN} AND path IN (SELECT source FROM links WHERE kind = 'tag' AND key = ?1)
-             ORDER BY notes.label COLLATE NOCASE, notes.path"
+             ORDER BY notes.title COLLATE NOCASE, notes.path"
         ))?;
         let rows = statement.query_map([name_key(tag.trim().trim_start_matches('#'))], row)?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)
@@ -430,7 +425,7 @@ impl Catalog {
     pub fn with_field(db: &Connection, key: &str, value: Option<&str>) -> Result<Vec<NoteRow>> {
         let mut statement = db.prepare(&format!(
             "SELECT {COLUMNS} FROM notes WHERE {SEEN} AND path IN (SELECT path FROM note_fields WHERE key = ?1 AND (?2 IS NULL OR value = ?2 COLLATE NOCASE))
-             ORDER BY notes.label COLLATE NOCASE, notes.path"
+             ORDER BY notes.title COLLATE NOCASE, notes.path"
         ))?;
         let rows = statement.query_map(params![key, value], row)?.collect::<rusqlite::Result<_>>()?;
         Ok(rows)

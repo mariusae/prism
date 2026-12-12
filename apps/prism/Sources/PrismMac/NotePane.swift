@@ -190,7 +190,7 @@ final class NotePane: NSView {
         editor.pageExists = { [weak self] name in self?.session.notebook.resolve(name)?.exists ?? false }
         editor.linkLabel = { [weak self] name in
             guard let self, let path = session.notebook.resolve(name)?.path, let page = session.notebook.page(path), page.isUntitled else { return nil }
-            return page.label
+            return page.title
         }
         editor.offers = { [weak self] completion in self?.offers(completion) ?? [] }
         editor.onFollow = { [weak self] link, beside in self?.follow(link, beside: beside) }
@@ -341,7 +341,7 @@ final class NotePane: NSView {
     /// Related to another note: named in this one's `related:`, as a link to it would name it.
     func relate(to other: String) {
         guard other != ref.path, !relatedNotes().contains(where: { $0.path == other }) else { return }
-        let name = session.entry(other)?.title ?? GraphPaths.day(fromDailyPath: other)?.description ?? session.name(of: other).title
+        let name = session.entry(other)?.linkText ?? GraphPaths.day(fromDailyPath: other)?.description ?? session.name(of: other).title
         change(ref.path) { $0 + [name] }
     }
 
@@ -381,7 +381,7 @@ final class NotePane: NSView {
     /// The pages offered for a link being typed: those the words name.
     private func offers(_ completion: BodyCompletion) -> [EditorOffer] {
         session.notebook.complete(completion.typed, limit: 8).map { page in
-            EditorOffer(name: page.title, title: page.label, symbol: page.path.hasPrefix("daily/") ? "calendar" : "doc.text")
+            EditorOffer(name: page.linkText, title: page.title, symbol: page.path.hasPrefix("daily/") ? "calendar" : "doc.text")
         }
     }
 

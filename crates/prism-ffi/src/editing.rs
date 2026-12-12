@@ -909,11 +909,11 @@ impl NoteEditor {
         self.session().is_untitled(&path)
     }
 
-    /// What the note, kept at `path`, is called where it is shown: its
-    /// title, or — untitled — its first words.
-    pub fn label(&self, path: String) -> String {
-        let label = self.session().label(&path);
-        crate::shown_label(&path, label)
+    /// What the note, kept at `path`, is called, to be shown: its title;
+    /// a day's, its date as it is read; never given one, its first words.
+    pub fn title(&self, path: String) -> String {
+        let title = self.session().title(&path);
+        crate::shown_title(&path, title)
     }
 
     /// The words an untitled note could be titled by: its first line's.
@@ -927,9 +927,9 @@ impl NoteEditor {
         self.session().take_first_line()
     }
 
-    /// The title the note's first heading gives.
-    pub fn title(&self) -> Option<String> {
-        self.session().title()
+    /// The title written in the note: its first heading's words, if it has one.
+    pub fn heading(&self) -> Option<String> {
+        self.session().heading()
     }
 
     /// Titles the note: its first heading, made if it had none.
@@ -940,7 +940,7 @@ impl NoteEditor {
     /// What the note says about itself, for a note kept at `path`.
     pub fn meta(&self, path: String) -> NoteMeta {
         let meta = Note::parse(&self.session().markdown()).meta(&path);
-        NoteMeta { names: meta.names(), title: meta.title, aliases: meta.aliases, tags: meta.tags, is_private: meta.private }
+        NoteMeta { names: meta.names(), title: crate::shown_title(&path, meta.title), aliases: meta.aliases, tags: meta.tags, is_private: meta.private }
     }
 
     /// The frontmatter's entries, in the order written.
@@ -1070,7 +1070,7 @@ mod tests {
     fn an_editor_is_the_note_and_the_view_follows_it() {
         let source = "---\ntags: [a]\n---\n# Atlas 🚀\n\n- one 🚀\n- two\n";
         let editor = NoteEditor::open(source.into());
-        assert_eq!((editor.text().as_str(), editor.title().as_deref()), ("one 🚀\ntwo", Some("Atlas 🚀")));
+        assert_eq!((editor.text().as_str(), editor.heading().as_deref()), ("one 🚀\ntwo", Some("Atlas 🚀")));
         // Typed after the rocket, in UTF-16 as a text view counts: "one 🚀" is 6 units.
         let edit = editor.replace(6, 6, "!".into());
         assert_eq!((edit.start, edit.end, edit.replacement.as_str(), edit.selection_start), (6, 6, "!", 7));

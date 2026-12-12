@@ -47,12 +47,12 @@ struct CardTile: View {
     static func model(of card: Card, in store: GraphStore) -> Model {
         let draft = store.draft(path: card.path, title: card.title)
         var emblem = store.emblem(path: card.path, title: card.title)
-        var label = draft.label
+        var label = draft.title
         var trail: [String] = []
         var editor = draft.editor
         // A card of one row of its note is that row's: called by it, with the way to it above.
         if let focus = card.focus, let view = draft.view(for: card.id, focus: focus) {
-            trail = [draft.label] + view.focusTrail().map(Days.shown)
+            trail = [draft.title] + view.focusTrail().map(Days.shown)
             label = store.titled(view.focusLabel() ?? "", written: view.focusTitle() ?? "")
             if label.isEmpty { label = "Untitled" }
             emblem = Emblem(title: label, letter: false)
@@ -212,7 +212,7 @@ extension GraphStore {
         guard !words.isEmpty else { return river.all }
         return river.all.filter { card in
             let draft = draft(path: card.path, title: card.title)
-            let text = (label(path: card.path, title: card.title) + "\n" + draft.markdown).lowercased()
+            let text = (title(of: card.path, or: card.title) + "\n" + draft.markdown).lowercased()
             return words.allSatisfy { text.contains($0) }
         }
     }

@@ -101,7 +101,7 @@ impl Pictures {
             return Ok(hits);
         }
         let mut found: HashSet<String> = hits.iter().map(|hit| hit.path.clone()).collect();
-        let mut title = db.prepare_cached("SELECT label FROM notes WHERE path = ?1")?;
+        let mut title = db.prepare_cached("SELECT title FROM notes WHERE path = ?1")?;
         for (asset, snippet) in self.saying(typed, limit)? {
             for shown in Assets::used_in(db, &asset)? {
                 if hits.len() >= limit {

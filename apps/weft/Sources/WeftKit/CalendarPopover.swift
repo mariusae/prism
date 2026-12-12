@@ -158,7 +158,7 @@ struct CalendarPopover: View {
         .onAppear {
             focused = true
             let pages = (try? store.engine.allPages()) ?? []
-            written = Set(pages.filter { ($0.kind == "day" || $0.kind == "week") && !$0.isBlank }.map(\.title))
+            written = Set(pages.filter { ($0.kind == "day" || $0.kind == "week") && !$0.isBlank }.map(\.name))
             readProgress()
         }
         .onChange(of: month) { _, _ in readProgress() }

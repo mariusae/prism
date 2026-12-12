@@ -141,7 +141,6 @@ struct PhoneCard: View {
 
     private struct Source: Hashable {
         var path: String
-        var name: String
         var title: String
         var emblem: Emblem
     }
@@ -172,7 +171,7 @@ struct PhoneCard: View {
                 Button { widen(view, to: 0, of: over.count) } label: {
                     HStack(spacing: 3) {
                         if emblem.isShown { EmblemView(emblem, size: 12, style: .plain, quiet: Color.inkSecondary) }
-                        Text(emblem.caption(draft.label)).lineLimit(1)
+                        Text(emblem.caption(draft.title)).lineLimit(1)
                     }
                 }
                 ForEach(Array(over.enumerated()), id: \.offset) { index, crumb in
@@ -218,7 +217,7 @@ struct PhoneCard: View {
     }
 
     private func focusPeek(_ view: NoteEditor) -> some View {
-        Text("\(Text(focusLabel(view)).bold().foregroundStyle(Color.inkText))  \(Text(([draft.label] + view.focusTrail().map(Days.shown)).joined(separator: " › ")).foregroundStyle(Color.inkSecondary))")
+        Text("\(Text(focusLabel(view)).bold().foregroundStyle(Color.inkText))  \(Text(([draft.title] + view.focusTrail().map(Days.shown)).joined(separator: " › ")).foregroundStyle(Color.inkSecondary))")
             .font(TextSettings.font(TextSettings.size))
             .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -352,7 +351,7 @@ struct PhoneCard: View {
             BottomCard { DayStamper(draft: draft) { stampsDay = false; refresh() } }
         }
         .sheet(isPresented: $returnsLater) {
-            ReturnLaterForm(store: store, title: draft.label) { name, day in
+            ReturnLaterForm(store: store, title: draft.title) { name, day in
                 returnsLater = false
                 store.moveOnDate(card.id, from: river, to: name, on: day)
             } cancel: { returnsLater = false }
@@ -360,13 +359,18 @@ struct PhoneCard: View {
         }
         .sheet(isPresented: $choosesLook) {
             EmblemPicker(
-                title: draft.label,
+                title: draft.title,
                 icon: Binding(get: { draft.icon }, set: { draft.setLook(icon: $0, color: draft.color) }),
                 color: Binding(get: { draft.color }, set: { draft.setLook(icon: draft.icon, color: $0) }),
                 kindSymbol: isDay ? "calendar" : nil
             )
             .presentationDetents([.medium])
         }
+    }
+
+    private func source(_ path: String) -> Source {
+        let title = store.title(of: path)
+        return Source(path: path, title: title, emblem: store.emblem(path: path, title: title))
     }
 
     private func refresh() {
@@ -376,19 +380,14 @@ struct PhoneCard: View {
             if let here = river.name, GraphStore.riverName(link.source) == here { return nil }
             // Pinned and the Inbox are marks of a note's own, shown as such: not pages that speak of it.
             if let held = GraphStore.riverName(link.source), [GraphStore.homeRiver, GraphStore.pinnedRiver, GraphStore.inboxRiver].contains(held) { return nil }
-            // What it is called, as the store keeps it: not one question to the index for each.
-            let name = store.knownTitle(link.source) ?? String(link.source.split(separator: "/").last ?? "").replacingOccurrences(of: ".md", with: "")
-            return Source(path: link.source, name: name, title: Days.shown(name), emblem: store.emblem(path: link.source, title: name))
+            return source(link.source)
         }
         // Those archived, after the rest.
         backlinks = backlinks.filter { !store.isArchived($0.path) } + backlinks.filter { store.isArchived($0.path) }
         tags = (try? store.engine.tagsOf(path: card.path)) ?? []
         // Today's: what links to it, and after that what was written in it — one line, "On this day".
         if card.path == "daily/\(Days.name(Date())).md" {
-            backlinks += store.writtenToday().filter { seen.insert($0).inserted }.map { path in
-                let name = store.knownTitle(path) ?? Prism.linkName(path: path) ?? path
-                return Source(path: path, name: name, title: Days.shown(name), emblem: store.emblem(path: path, title: name))
-            }
+            backlinks += store.writtenToday().filter { seen.insert($0).inserted }.map(source)
         }
         store.cardFeet[Self.footKey(card, in: river)] = Foot(backlinks: backlinks, tags: tags)
     }
@@ -423,7 +422,7 @@ struct PhoneCard: View {
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: TextSettings.titleSize * 0.3) {
                     lead(size: TextSettings.titleSize)
-                    Text(emblem.caption(isDay ? draft.label : draft.title))
+                    Text(emblem.caption(draft.title))
                         .font(titleFont)
                         .italic(!draft.exists)
                         .foregroundStyle(Color.inkText)
@@ -488,7 +487,7 @@ struct PhoneCard: View {
                         return AnyView(LinkCardBlock(store: store, source: block.source, open: { follow($0) }, showAsLink: block.showAsLink))
                     }
                     guard block.info == "query" else { return nil }
-                    return AnyView(PhoneQuery(store: store, source: block.source, this: draft.title) { page in
+                    return AnyView(PhoneQuery(store: store, source: block.source, this: draft.ownName) { page in
                         withAnimation(.snappy(duration: 0.28)) { store.open(page: page, after: card.id) }
                     })
                 },
@@ -580,7 +579,7 @@ struct PhoneCard: View {
         VStack(alignment: .leading, spacing: 0) {
         MentionLine(titles: backlinks.map(\.title), label: isDay ? "On this day" : "Linked from", icons: backlinks.map { store.mentionIcon(path: $0.path) }, open: { index in
             let source = backlinks[index]
-            withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.name, of: card.path, after: card.id, in: river) }
+            withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.title, of: card.path, after: card.id, in: river) }
         }, openAll: {
             withAnimation(.snappy(duration: 0.24)) { store.openMentions(of: card.path) }
         }, preview: { index in
@@ -594,7 +593,7 @@ struct PhoneCard: View {
                            sources: backlinks.map { LinkedExcerpts.Source(path: $0.path, title: $0.title, emblem: $0.emblem) },
                            open: { index in
                                let source = backlinks[index]
-                               withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.name, of: card.path, after: card.id, in: river) }
+                               withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.title, of: card.path, after: card.id, in: river) }
                            }, follow: { follow($0) })
         }
         }
@@ -632,8 +631,8 @@ struct PhoneCard: View {
         HStack(alignment: .firstTextBaseline, spacing: TextSettings.size * 0.35) {
             lead(size: TextSettings.size * 1.1)
             let thumb = draft.firstPicture.flatMap { Pictures.image(at: $0.address, in: store) }
-            let named = !(thumb != nil && draft.isUntitled && draft.label == "Untitled")
-            Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
+            let named = !(thumb != nil && draft.isUntitled && draft.title == "Untitled")
+            Text("\(Text(named ? emblem.caption(draft.title) : "").bold().foregroundStyle(Color.inkText))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
                 .font(TextSettings.font(TextSettings.size))
                 .lineLimit(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -853,7 +852,7 @@ struct PhoneCard: View {
     }
 
     private var carriedLabel: some View {
-        Text(draft.label).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+        Text(draft.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.inkCard))
             .foregroundStyle(Color.inkText)
@@ -985,7 +984,7 @@ struct PhoneQuery: View {
                 FlowLayout(spacing: 6) {
                     ForEach(found.pages, id: \.path) { page in
                         Button { open(page) } label: {
-                            Text(store.emblem(page).caption(page.label)).font(TextSettings.font(TextSettings.size - 1)).lineLimit(1)
+                            Text(store.emblem(page).caption(page.title)).font(TextSettings.font(TextSettings.size - 1)).lineLimit(1)
                                 .padding(.horizontal, 8).padding(.vertical, 3)
                                 .foregroundStyle(Color.inkAccent)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.inkAccent.opacity(0.12)))

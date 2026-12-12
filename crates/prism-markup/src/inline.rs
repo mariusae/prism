@@ -119,22 +119,46 @@ pub fn walk(spans: &[Span]) -> impl Iterator<Item = &Span> {
 /// links by their text, emphasis without its marks, pictures and comments
 /// left out.
 pub fn plain_text(text: &str) -> String {
-    fn emit(text: &str, range: Range<usize>, spans: &[Span], out: &mut String) {
+    said(text, false)
+}
+
+/// A text as a line of it is read in the editor: its plain text, with
+/// addresses cut to their site and path, days linked to by their dates,
+/// and the spaces kept by a reference (`&#32;`) as spaces.
+pub fn shown_text(text: &str) -> String {
+    said(text, true).replace("&#32;", " ").replace("&#9;", " ").trim().to_owned()
+}
+
+/// An address as it is shown: without its scheme, its `www.`, and all
+/// from its query on.
+fn shown_address(address: &str) -> &str {
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let rest = if rest.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("www.")) { &rest[4..] } else { rest };
+    let cut = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
+    let cut = cut.trim_end_matches('/');
+    if cut.is_empty() { address } else { cut }
+}
+
+fn said(text: &str, shown: bool) -> String {
+    fn emit(text: &str, range: Range<usize>, spans: &[Span], shown: bool, out: &mut String) {
         let mut at = range.start;
         for span in spans {
             out.push_str(&text[at..span.range.start]);
             match &span.kind {
                 SpanKind::Image { .. } | SpanKind::Comment => {}
+                SpanKind::WikiLink { target, label: None, .. } if shown => out.push_str(&crate::shown_date(target).unwrap_or_else(|| target.clone())),
                 SpanKind::WikiLink { target, label, .. } => out.push_str(label.as_deref().unwrap_or(target)),
+                SpanKind::Url if shown => out.push_str(shown_address(&text[span.range.clone()])),
+                SpanKind::Autolink { url } if shown => out.push_str(shown_address(url)),
                 SpanKind::Tag(_) | SpanKind::Url => out.push_str(&text[span.range.clone()]),
-                _ => emit(text, span.content.clone(), &span.children, out),
+                _ => emit(text, span.content.clone(), &span.children, shown, out),
             }
             at = span.range.end;
         }
         out.push_str(&text[at..range.end]);
     }
     let mut out = String::with_capacity(text.len());
-    emit(text, 0..text.len(), &parse(text), &mut out);
+    emit(text, 0..text.len(), &parse(text), shown, &mut out);
     out.trim().to_owned()
 }
 

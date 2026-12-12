@@ -389,12 +389,12 @@ fn a_note_never_titled_is_named_by_its_first_words() {
 
     // Its first words are its name: what it is listed by, found by, and linked by.
     let row = Catalog::get(&db, path).unwrap().unwrap();
-    assert_eq!((row.label.as_str(), row.untitled), ("Ads paper", true));
+    assert_eq!((row.title.as_str(), row.untitled), ("Ads paper", true));
     assert_eq!(Catalog::names(&db, path).unwrap(), ["Ads paper"]);
     assert_eq!(Catalog::resolve(&db, "ads  PAPER").unwrap().unwrap().path(), path);
     assert_eq!(Catalog::resolve(&db, "untitled-2026-11-07-205827-trg6").unwrap().unwrap().path(), path, "and its file's name still leads to it");
     assert_eq!(Catalog::complete(&db, "ads pa", 5).unwrap().iter().map(|page| page.path.as_str()).collect::<Vec<_>>(), [path]);
-    assert_eq!(Catalog::complete(&db, "paper", 5).unwrap().iter().map(|page| page.label.as_str()).collect::<Vec<_>>(), ["Ads paper", "IPnext Paper"]);
+    assert_eq!(Catalog::complete(&db, "paper", 5).unwrap().iter().map(|page| page.title.as_str()).collect::<Vec<_>>(), ["Ads paper", "IPnext Paper"]);
     // Searched for by name, it is the first found, under its name.
     let hits = Search::search(&db, "ads paper", 5).unwrap();
     assert_eq!((hits[0].path.as_str(), hits[0].title.as_str()), (path, "Ads paper"));
@@ -403,7 +403,7 @@ fn a_note_never_titled_is_named_by_its_first_words() {
     assert!(Links::unresolved(&db).unwrap().is_empty());
     assert_eq!(a.query("title: ads", None).unwrap().pages.iter().map(|page| page.path.as_str()).collect::<Vec<_>>(), [path]);
     // Pages are listed by what they are shown as called.
-    let listed: Vec<String> = Catalog::all(&db).unwrap().into_iter().map(|page| page.label).collect();
+    let listed: Vec<String> = Catalog::all(&db).unwrap().into_iter().map(|page| page.title).collect();
     assert_eq!(listed, ["Ads paper", "IPnext Paper", "Untitled", "Yan Yan"]);
     // A note with nothing in it has no name: "Untitled" is what it is shown as, not what it is called.
     assert_eq!(Catalog::resolve(&db, "Untitled").unwrap(), None);

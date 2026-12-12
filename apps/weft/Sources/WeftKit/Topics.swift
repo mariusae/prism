@@ -50,13 +50,11 @@ extension GraphStore {
         rememberRivers()
     }
 
-    /// What a query river finds, in a few words — a topic's river saying
-    /// the topic by its title, not by the name its file has.
+    /// What a query river finds, in a few words — the note it
+    /// asks for links to by its title, not by the name its file has.
     public func querySummary(of river: River) -> String {
         var spec = QuerySpec(body: river.query ?? "")
-        if let topic = topic(of: river) {
-            spec.linksTo = label(path: topic, title: river.cards.first { $0.path == topic }?.title ?? Prism.linkName(path: topic) ?? topic)
-        }
+        if let linked = topic(of: river) ?? linkedTo(by: river.query ?? "") { spec.linksTo = title(of: linked) }
         return spec.summary
     }
 }

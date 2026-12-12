@@ -184,7 +184,7 @@ struct StartPage: View {
 
     /// A river not saved: in italics, as a thing in passing is; saved by naming it.
     private func openRow(_ river: River) -> some View {
-        listRow(store.title(of: river), river.emblem, isShown: store.shownPlace == .open(river.id), italic: true) {
+        listRow(store.title(of: river), store.emblem(of: river), isShown: store.shownPlace == .open(river.id), italic: true) {
             store.show(.open(river.id))
             done()
         }
@@ -333,8 +333,8 @@ struct StartPage: View {
             .buttonStyle(.plain)
         }
         // Notes of one title are told apart by their files' names.
-        let shared = store.sharedLabels(among: names)
-        ForEach(names, id: \.path) { page in pageRow(page, snippet: shared.contains(page.label) ? linkName(path: page.path) : nil, named: true) }
+        let shared = store.sharedTitles(among: names)
+        ForEach(names, id: \.path) { page in pageRow(page, snippet: shared.contains(page.title) ? linkName(path: page.path) : nil, named: true) }
         if !store.leadsSomewhere(asked) {
             Button {
                 withAnimation(.snappy(duration: 0.28)) { _ = store.newPage(title: asked) }
@@ -400,7 +400,7 @@ struct StartPage: View {
     }
 
     private func open(path: String, title: String?) {
-        let title = title ?? ((try? store.engine.page(path: path)) ?? nil)?.title ?? path
+        let title = title ?? store.title(of: path)
         withAnimation(.snappy(duration: 0.28)) { store.show(path: path, title: title, after: store.river.selected) }
         done()
     }

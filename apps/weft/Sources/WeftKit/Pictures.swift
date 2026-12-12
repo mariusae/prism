@@ -431,7 +431,7 @@ struct LinkCard: View {
     @ViewBuilder private func note(_ name: String) -> some View {
         if let path = store.resolve(name)?.path, let source = (try? store.engine.read(path: path)) ?? nil {
             let editor = NoteEditor.open(source: source)
-            let label = editor.label(path: path)
+            let label = editor.title(path: path)
             let focused = mentioning.map { editor.focusOnLinks(names: store.names(of: $0)) } ?? false
             if !focused, let address = Self.address(in: source), editor.field(key: "icon") == "link" || editor.field(key: "cover") != nil {
                 web(address, title: label, cover: editor.field(key: "cover").flatMap { Pictures.image(at: $0, in: store) }, written: .page(name))

@@ -170,7 +170,7 @@ extension GraphStore {
             rememberRivers()
         }
         touchCollections()
-        undoable(now ? "Archived “\(draft.label)”" : "Unarchived “\(draft.label)”") { [weak self] in
+        undoable(now ? "Archived “\(draft.title)”" : "Unarchived “\(draft.title)”") { [weak self] in
             guard let self else { return }
             if let action { self.forgetShut(action: action) }
             let draft = self.draft(path: path, title: title)

@@ -24,7 +24,7 @@ extension GraphStore {
         draft.setField(Self.returnsToKey, values: [name])
         draft.saveNow()
         withAnimation(.snappy(duration: 0.24)) { close(id, in: river) }
-        note("river", "“\(draft.label)” comes back to \(name) on \(Days.name(day))")
+        note("river", "“\(draft.title)” comes back to \(name) on \(Days.name(day))")
         bringBackDue()
     }
 
@@ -49,7 +49,7 @@ extension GraphStore {
         let today = Days.name(now)
         for path in paths.sorted() {
             guard let (day, name) = returning(path), day <= today else { continue }
-            let title = ((try? engine.page(path: path)) ?? nil)?.title ?? Prism.linkName(path: path) ?? path
+            let title = title(of: path)
             if let open = rivers.first(where: { $0.name == name }) {
                 if !open.cards.contains(where: { $0.path == path && $0.focus == nil }) {
                     open.cards.insert(Card(path: path, title: title), at: 0)
@@ -69,7 +69,7 @@ extension GraphStore {
             draft.setField(Self.returnsKey, values: [])
             draft.setField(Self.returnsToKey, values: [])
             draft.saveNow()
-            note("river", "“\(draft.label)” is back in \(name)")
+            note("river", "“\(draft.title)” is back in \(name)")
         }
         rememberRivers()
     }

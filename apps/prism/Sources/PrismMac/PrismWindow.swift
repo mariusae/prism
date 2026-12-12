@@ -671,7 +671,7 @@ final class PrismWindow: NSWindowController, NSWindowDelegate, NSMenuItemValidat
     @objc func copyNoteLink(_ sender: Any?) {
         guard let note = menuNote else { return NSSound.beep() }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString("[[\(note.day?.description ?? note.title)]]", forType: .string)
+        NSPasteboard.general.setString("[[\(note.linkText)]]", forType: .string)
     }
 
     @objc func revealNoteInFinder(_ sender: Any?) {

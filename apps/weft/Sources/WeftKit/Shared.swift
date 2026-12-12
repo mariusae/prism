@@ -285,7 +285,7 @@ struct NoteLinker: View {
                         Button { link(page) } label: {
                             HStack(spacing: 8) {
                                 EmblemView(store.emblem(page), size: 18, style: .tile, quiet: Color.inkSecondary)
-                                Text(page.label).lineLimit(1)
+                                Text(page.title).lineLimit(1)
                                 Spacer(minLength: 8)
                                 if linked { Image(systemName: "checkmark").foregroundStyle(Color.inkSecondary) }
                             }
@@ -334,7 +334,7 @@ struct NoteLinker: View {
     }
 
     private func link(_ page: PageInfo) {
-        draft.relate(Prism.linkName(path: page.path) ?? page.title)
+        draft.relate(page.name)
         done()
     }
 }

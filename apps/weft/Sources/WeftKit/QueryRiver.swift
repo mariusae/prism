@@ -149,7 +149,7 @@ struct QueryRiverHeader: View {
     var body: some View {
         Button { store.queryAsk = .edit(river) } label: {
             HStack(spacing: 8) {
-                Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 13, weight: .medium)).foregroundStyle(river.emblem.color?.color ?? Color.inkSecondary)
+                Image(systemName: "line.3.horizontal.decrease.circle").font(.system(size: 13, weight: .medium)).foregroundStyle(store.emblem(of: river).color?.color ?? Color.inkSecondary)
                 Text(store.querySummary(of: river)).font(.callout).foregroundStyle(Color.inkSecondary).lineLimit(1)
                 Spacer(minLength: 8)
                 if river.foundTotal > river.found.count + river.hidden.count {
@@ -245,12 +245,12 @@ struct QueryRiverEditor: View {
                             HStack(spacing: 6) {
                                 ForEach(offered, id: \.path) { page in
                                     Button {
-                                        spec.linksTo = Prism.linkName(path: page.path) ?? page.title
+                                        spec.linksTo = page.name
                                         pickedLink = spec.linksTo
                                     } label: {
                                         HStack(spacing: 4) {
                                             EmblemView(store.emblem(page), size: 12, style: .plain, quiet: Color.inkSecondary)
-                                            Text(page.label).lineLimit(1)
+                                            Text(page.title).lineLimit(1)
                                         }
                                         .font(.system(size: 12))
                                         .padding(.horizontal, 8)

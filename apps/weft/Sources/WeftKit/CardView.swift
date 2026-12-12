@@ -129,14 +129,14 @@ struct CardView: View {
                     DayStamper(draft: draft) { stampsDay = false; refresh() }.frame(width: 300)
                 }
                 .sheet(isPresented: $returnsLater) {
-                    ReturnLaterForm(store: store, title: draft.label) { name, day in
+                    ReturnLaterForm(store: store, title: draft.title) { name, day in
                         returnsLater = false
                         store.moveOnDate(card.id, from: river, to: name, on: day)
                     } cancel: { returnsLater = false }
                 }
                 .popover(isPresented: $choosesLook, arrowEdge: .bottom) {
                     EmblemPicker(
-                        title: draft.label,
+                        title: draft.title,
                         icon: Binding(get: { draft.icon }, set: { draft.setLook(icon: $0, color: draft.color) }),
                         color: Binding(get: { draft.color }, set: { draft.setLook(icon: draft.icon, color: $0) }),
                         kindSymbol: isDay ? "calendar" : nil
@@ -175,10 +175,13 @@ struct CardView: View {
 
     private struct Source: Hashable {
         var path: String
-        /// What a link to it says; and what it is shown as called.
-        var name: String
         var title: String
         var emblem: Emblem
+    }
+
+    private func source(_ path: String) -> Source {
+        let title = store.title(of: path)
+        return Source(path: path, title: title, emblem: store.emblem(path: path, title: title))
     }
 
     private func refresh() {
@@ -189,19 +192,14 @@ struct CardView: View {
             if let here = river.name, GraphStore.riverName(link.source) == here { return nil }
             // Pinned and the Inbox are marks of a note's own, shown as such: not pages that speak of it.
             if let held = GraphStore.riverName(link.source), [GraphStore.homeRiver, GraphStore.pinnedRiver, GraphStore.inboxRiver].contains(held) { return nil }
-            // What it is called, as the store keeps it: not one question to the index for each.
-            let name = store.knownTitle(link.source) ?? String(link.source.split(separator: "/").last ?? "").replacingOccurrences(of: ".md", with: "")
-            return Source(path: link.source, name: name, title: Days.shown(name), emblem: store.emblem(path: link.source, title: name))
+            return source(link.source)
         }
         // Those archived, after the rest.
         backlinks = backlinks.filter { !store.isArchived($0.path) } + backlinks.filter { store.isArchived($0.path) }
         tags = (try? store.engine.tagsOf(path: card.path)) ?? []
         // Today's: what links to it, and after that what was written in it — one line, "On this day".
         if card.path == "daily/\(Days.name(Date())).md" {
-            backlinks += store.writtenToday().filter { seen.insert($0).inserted }.map { path in
-                let name = store.knownTitle(path) ?? Prism.linkName(path: path) ?? path
-                return Source(path: path, name: name, title: Days.shown(name), emblem: store.emblem(path: path, title: name))
-            }
+            backlinks += store.writtenToday().filter { seen.insert($0).inserted }.map(source)
         }
         store.cardFeet[Self.footKey(card, in: river)] = Foot(backlinks: backlinks, tags: tags)
     }
@@ -276,7 +274,7 @@ struct CardView: View {
             Button { widen(view, to: 0, of: over.count) } label: {
                 HStack(spacing: 3) {
                     if emblem.isShown { EmblemView(emblem, size: 11, style: .plain, quiet: Color.inkSecondary) }
-                    Text(emblem.caption(draft.label)).lineLimit(1)
+                    Text(emblem.caption(draft.title)).lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
@@ -335,7 +333,7 @@ struct CardView: View {
     private func focusPeek(_ view: NoteEditor) -> some View {
         row {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(Text(focusLabel(view)).bold().foregroundStyle(Color.inkText))  \(Text(([draft.label] + view.focusTrail().map(Days.shown)).joined(separator: " › ")).foregroundStyle(Color.inkSecondary))")
+                Text("\(Text(focusLabel(view)).bold().foregroundStyle(Color.inkText))  \(Text(([draft.title] + view.focusTrail().map(Days.shown)).joined(separator: " › ")).foregroundStyle(Color.inkSecondary))")
                     .font(TextSettings.font(TextSettings.size))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -408,7 +406,7 @@ struct CardView: View {
                     // The icon hangs in the margin, beside the title: every card's words start at one edge.
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         hanging(size: TextSettings.titleSize)
-                        Text(emblem.caption(isDay ? draft.label : draft.title))
+                        Text(emblem.caption(draft.title))
                             .font(titleFont)
                             .italic(!draft.exists)
                             .foregroundStyle(Color.inkText)
@@ -510,7 +508,7 @@ struct CardView: View {
                             return AnyView(LinkCardBlock(store: store, source: block.source, open: { follow($0) }, showAsLink: block.showAsLink))
                         }
                         guard block.info == "query" else { return nil }
-                        return AnyView(QueryView(store: store, source: block.source, this: draft.title) { page in
+                        return AnyView(QueryView(store: store, source: block.source, this: draft.ownName) { page in
                             withAnimation(.snappy(duration: 0.28)) { store.open(page: page, after: card.id) }
                         })
                     },
@@ -618,7 +616,7 @@ struct CardView: View {
 
     /// A page that links here, opened after this card — showing where it does.
     private func openMention(_ source: Source) {
-        withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.name, of: card.path, after: card.id, in: river) }
+        withAnimation(.snappy(duration: 0.28)) { store.openMention(in: source.path, title: source.title, of: card.path, after: card.id, in: river) }
     }
 
     private var peek: some View {
@@ -631,8 +629,8 @@ struct CardView: View {
                 let thumb = thumbs.first
                 // Called by its title — or, never given one, by its first words;
                 // a note that is only a picture is called nothing, and shown by it.
-                let named = !(thumb != nil && draft.isUntitled && draft.label == "Untitled")
-                Text("\(Text(named ? emblem.caption(draft.label) : "").bold().foregroundStyle(Color.inkText))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
+                let named = !(thumb != nil && draft.isUntitled && draft.title == "Untitled")
+                Text("\(Text(named ? emblem.caption(draft.title) : "").bold().foregroundStyle(Color.inkText))\(named ? "  " : "")\(Text(draft.summary).foregroundStyle(Color.inkSecondary))")
                     .font(TextSettings.font(TextSettings.size))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)

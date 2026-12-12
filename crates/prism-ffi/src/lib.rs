@@ -139,12 +139,12 @@ pub fn date_title(name: String) -> Option<String> {
     prism::markup::shown_date(&name)
 }
 
-/// What a page is shown as called: a day's or a week's, by its date as
-/// it is read; any other, as the index has it.
-pub(crate) fn shown_label(path: &str, label: String) -> String {
+/// A page's title as the apps have it: a day's or a week's, its date as
+/// it is read; any other, as the engine has it.
+pub(crate) fn shown_title(path: &str, title: String) -> String {
     let name = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md");
     let dated = path.starts_with("daily/") || path.starts_with("weekly/");
-    dated.then(|| prism::markup::shown_date(name)).flatten().unwrap_or(label)
+    dated.then(|| prism::markup::shown_date(name)).flatten().unwrap_or(title)
 }
 
 /// The river a link's target names — `rivers/Work` is `Work` — if any.

@@ -210,9 +210,9 @@ impl Graph {
             return Err(Error::NotRenamable(path.to_owned()));
         }
         let mut note = self.note(path)?.ok_or_else(|| Error::NotRenamable(path.to_owned()))?;
-        let old_title = note.title(path);
-        let mut renamed = Renamed { old_title: old_title.clone(), new_title: new_title.to_owned(), rewritten: Vec::new() };
-        if old_title != new_title {
+        let mut renamed = Renamed { old_title: note.title(path), new_title: new_title.to_owned(), rewritten: Vec::new() };
+        // What is written is what is compared: called this by its first words, it is not yet titled so.
+        if note.heading().as_deref() != Some(new_title) {
             note.set_title(new_title);
             self.save(path, &note)?;
             renamed.rewritten.push(path.to_owned());
@@ -244,7 +244,8 @@ impl Graph {
     /// has no such alias.
     pub(crate) fn change_alias(&self, path: &str, from: &str, to: Option<&str>) -> Result<Option<String>> {
         let Some(mut note) = self.note(path)? else { return Ok(None) };
-        let title = note.title(path);
+        // Its own name, for good: an untitled note's first words are not — they change.
+        let title = if note.is_untitled(path) { NoteKind::link_name(path).unwrap_or(path).to_owned() } else { note.title(path) };
         let key = prism_markup::name_key(from);
         let mut aliases = note.frontmatter.as_ref().map(|front| front.list("aliases")).unwrap_or_default();
         let Some(at) = aliases.iter().position(|alias| prism_markup::name_key(alias) == key) else { return Ok(None) };

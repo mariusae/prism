@@ -88,7 +88,7 @@ struct RiverView: View {
                                     // Under the pointer, where it took hold: the preview is the card's size —
                                     // laid where the card is — with its title where the pointer is.
                                     let held = touches.hold(card.id)
-                                    Text(store.label(path: card.path, title: card.title))
+                                    Text(store.title(of: card.path, or: card.title))
                                         .font(.system(size: 15, weight: .semibold)).lineLimit(1)
                                         .padding(.horizontal, 16).padding(.vertical, 10)
                                         .frame(maxWidth: 320, alignment: .leading)
@@ -269,14 +269,14 @@ struct StartPage: View {
     private var tiles: [RiverTile.Model] {
         var tiles: [RiverTile.Model] = []
         for (index, river) in store.rivers.enumerated() where index != store.currentRiver && (!river.all.isEmpty || river.isStyled || river.query != nil) {
-            let cards = river.all.prefix(6).map { RiverTile.Line(title: store.label(path: $0.path, title: $0.title), emblem: store.emblem(path: $0.path, title: $0.title)) }
+            let cards = river.all.prefix(6).map { RiverTile.Line(title: store.title(of: $0.path, or: $0.title), emblem: store.emblem(path: $0.path, title: $0.title)) }
             tiles.append(RiverTile.Model(id: "open:\(river.id)", name: store.title(of: river), emblem: Emblem(title: store.title(of: river), icon: river.icon, color: river.color), lines: cards, count: river.cards.count, open: index, saved: river.name))
         }
         let open = Set(store.rivers.compactMap(\.name))
         for saved in store.savedRivers where !open.contains(saved.name) {
             let cards = saved.titles.map { title in
                 let path = store.resolve(title)?.path ?? ""
-                return RiverTile.Line(title: store.label(path: path, title: title), emblem: store.emblem(path: path, title: title))
+                return RiverTile.Line(title: store.title(of: path, or: title), emblem: store.emblem(path: path, title: title))
             }
             tiles.append(RiverTile.Model(id: "saved:\(saved.name)", name: saved.name, emblem: saved.emblem, lines: cards, count: saved.cards, open: nil, saved: saved.name))
         }
@@ -319,7 +319,7 @@ struct PageRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 EmblemView(store.emblem(page), size: 20, quiet: Color.inkSecondary)
-                Text(store.emblem(page).caption(page.label)).font(.system(size: 14.5)).foregroundStyle(Color.inkText).lineLimit(1)
+                Text(store.emblem(page).caption(page.title)).font(.system(size: 14.5)).foregroundStyle(Color.inkText).lineLimit(1)
                 Spacer(minLength: 12)
                 if let modified = page.modified {
                     Text(Date(timeIntervalSince1970: TimeInterval(modified)), format: .relative(presentation: .named)).font(.system(size: 12)).foregroundStyle(Color.inkFaint)

@@ -171,7 +171,7 @@ struct PhoneShell: View {
         .sheet(isPresented: $state.showsSettings) { PhoneSettings(store: store) }
         // A river to move a card to, found by name.
         .sheet(item: Binding(get: { store.movingCards }, set: { store.movingCards = $0 })) { moving in
-            let title = moving.ids.count == 1 ? moving.river.card(moving.ids[0]).map { "“\(store.label(path: $0.path, title: $0.title))”" } ?? "this card" : "\(moving.ids.count) cards"
+            let title = moving.ids.count == 1 ? moving.river.card(moving.ids[0]).map { "“\(store.title(of: $0.path, or: $0.title))”" } ?? "this card" : "\(moving.ids.count) cards"
             RiverPicker(store: store, river: moving.river, what: title) { target, copying in
                 store.movingCards = nil
                 store.move(moving.ids, from: moving.river, to: target, copying: copying)
@@ -312,7 +312,7 @@ struct RiverColumn: View {
                         if let query = river.query {
                             Button { store.queryAsk = .edit(river) } label: {
                                 HStack(spacing: 8) {
-                                    Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(river.emblem.color?.color ?? Color.inkSecondary)
+                                    Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(store.emblem(of: river).color?.color ?? Color.inkSecondary)
                                     Text(store.querySummary(of: river)).font(.footnote).foregroundStyle(Color.inkSecondary).lineLimit(1)
                                     Spacer(minLength: 6)
                                     Text("Edit").font(.footnote.weight(.medium)).foregroundStyle(Color.inkAccent)
@@ -377,7 +377,7 @@ struct RiverColumn: View {
             .overlay(alignment: .topLeading) {
                 if isCurrent, pastTitle {
                     Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
-                        EmblemView(river.emblem, size: 22, quiet: Color.inkSecondary)
+                        EmblemView(store.emblem(of: river), size: 22, quiet: Color.inkSecondary)
                             .frame(width: 40, height: 40)
                             .contentShape(Circle())
                     }
@@ -441,7 +441,7 @@ struct RiverColumn: View {
     private var title: some View {
         Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
             HStack(spacing: 10) {
-                EmblemView(river.emblem, size: 26, quiet: Color.inkSecondary)
+                EmblemView(store.emblem(of: river), size: 26, quiet: Color.inkSecondary)
                 Text(store.title(of: river))
                     .font(.title2.weight(.bold))
                     .italic(river.name == nil)
@@ -654,7 +654,7 @@ struct PhoneBar: View {
                 Divider()
             }
             ForEach(Array(store.backPlaces.reversed().enumerated()), id: \.element.id) { index, place in
-                Button(place.title) { withAnimation(.snappy(duration: 0.28)) { store.goBack(index + 1) } }
+                Button(store.title(of: place)) { withAnimation(.snappy(duration: 0.28)) { store.goBack(index + 1) } }
             }
         } label: {
             Image(systemName: backward ? "chevron.left" : "chevron.right").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).contentShape(Circle())
@@ -932,7 +932,7 @@ struct PhoneBar: View {
             if !river.places.isEmpty {
                 Menu("Back To", systemImage: "chevron.backward") {
                     ForEach(river.places) { place in
-                        Button(store.label(path: place.path, title: place.title), systemImage: store.emblem(path: place.path, title: place.title).symbol ?? "doc.text") {
+                        Button(store.title(of: place.path, or: place.title), systemImage: store.emblem(path: place.path, title: place.title).symbol ?? "doc.text") {
                             withAnimation(.snappy(duration: 0.28)) { store.goBack(to: place, in: river) }
                         }
                     }

@@ -185,7 +185,7 @@ public struct PhoneRoot: View {
             let arguments = ProcessInfo.processInfo.arguments
             if let flag = arguments.firstIndex(of: "-Read"), arguments.indices.contains(flag + 1), let store = session.store {
                 let path = arguments[flag + 1]
-                store.show(path: path, title: ((try? store.engine.page(path: path)) ?? nil)?.title ?? path, in: store.river)
+                store.show(path: path, title: store.title(of: path), in: store.river)
                 store.river.reading = River.Place(path: path, title: path)
             }
             #endif

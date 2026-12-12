@@ -24,6 +24,9 @@ public final class GraphStore {
         return Emblem(title: title, icon: icon, color: color)
     }
 
+    /// What stands for an open river: its icon, or a letter of what it is called.
+    public func emblem(of river: River) -> Emblem { Emblem(title: title(of: river), icon: river.icon, color: river.color) }
+
     public let engine: PrismEngine
     public let root: URL
 
@@ -56,7 +59,6 @@ public final class GraphStore {
     /// What names lead to, kept until the index next moves.
     @ObservationIgnored private var resolved: [String: ResolvedPage?] = [:]
     /// What notes not open are called, as the index has them: asked of it once until the index moves.
-    @ObservationIgnored private var knownLabels: [String: String] = [:]
     /// How long each note's file is, for a tick's guess at its card: asked of the file once until the graph changes.
     @ObservationIgnored private var knownBytes: [String: Double] = [:]
     /// The notes each saved river not open holds, as read from its file: until the graph or a river changes.
@@ -155,7 +157,15 @@ public final class GraphStore {
     func place(in river: River) -> Place {
         let card = river.selected.flatMap { river.card($0) }
         let name = title(of: river)
-        return Place(river: river.id, card: card?.id, title: card.map { "\(label(path: $0.path, title: $0.title)) — \(name)" } ?? name)
+        return Place(river: river.id, card: card?.id, title: card.map { "\(title(of: $0.path, or: $0.title)) — \(name)" } ?? name)
+    }
+
+    /// What a place gone from is called now — or, its river closed since, was then.
+    public func title(of place: Place) -> String {
+        guard let river = rivers.first(where: { $0.id == place.river }) else { return place.title }
+        let name = title(of: river)
+        guard let id = place.card else { return name }
+        return river.card(id).map { "\(title(of: $0.path, or: $0.title)) — \(name)" } ?? place.title
     }
 
     /// Notes that the reader is leaving a place: Back comes to it again,
@@ -312,7 +322,7 @@ public final class GraphStore {
     /// The names dictation should know: of the notes pinned, and those written in lately.
     func dictationTerms() -> [String] {
         let pages = ((try? engine.runQuery(body: "in: Pinned", this: nil).pages) ?? []) + ((try? engine.runQuery(body: "sort: -modified\nlimit: 80", this: nil).pages) ?? [])
-        return Dictation.terms(from: pages.filter { !$0.path.hasPrefix("daily/") && !$0.path.hasPrefix("weekly/") && !$0.isUntitled }.map(\.label))
+        return Dictation.terms(from: pages.filter { !$0.path.hasPrefix("daily/") && !$0.path.hasPrefix("weekly/") && !$0.isUntitled }.map(\.title))
     }
 
     /// Takes a card away with its note, quietly: one made a moment ago, and nothing put in it.
@@ -348,7 +358,6 @@ public final class GraphStore {
         case .indexUpdated(let paths):
             resolved.removeAll(keepingCapacity: true)
             labels.removeAll(keepingCapacity: true)
-            knownLabels.removeAll(keepingCapacity: true)
             knownMembers.removeAll()
             for path in paths { knownBytes[path] = nil }
             indexRevision += 1
@@ -559,7 +568,7 @@ public final class GraphStore {
             var count = river?.cards.count ?? 0
             // A query river is shown by what it finds.
             if let query = river?.query, let outcome = try? engine.runQuery(body: Self.limited(query, to: 6), this: nil) {
-                titles += outcome.pages.map(\.title).filter { !titles.contains($0) }
+                titles += outcome.pages.map(\.name).filter { !titles.contains($0) }
                 count = max(count, Int(outcome.total))
             }
             return SavedRiverInfo(name: name, icon: river?.icon, color: river?.color, cards: count, titles: Array(titles.prefix(6)), isQuery: river?.query != nil, place: river?.place)
@@ -579,8 +588,17 @@ public final class GraphStore {
         return (clock.measure { refreshCounts() }, clock.measure { refreshCounts(changed: [path]) })
     }
 
-    /// What a note is called, as the index last had it: nil for one it has not.
-    public func knownTitle(_ path: String) -> String? { knownTitles[path] }
+    /// What a page is called, wherever it is shown: the engine's one rule
+    /// (`note::title`), asked by its path and nothing else, so that it is
+    /// the same everywhere. `name` is what a page not written yet was
+    /// asked for by. A river's file is called by the river.
+    public func title(of path: String, or name: String? = nil) -> String {
+        if let river = Self.riverName(path) { return river }
+        if let open = drafts[path] { return open.title }
+        if let known = knownTitles[path] { return known }
+        if let page = (try? engine.page(path: path)) ?? nil { return page.title }
+        return Days.shown(name ?? Prism.linkName(path: path) ?? path)
+    }
 
     public func emblem(path: String, title: String) -> Emblem {
         // A river is shown by its own icon, or a letter of its name.
@@ -608,14 +626,12 @@ public final class GraphStore {
         written.map { value in
             let name = value.trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
             let found = resolve(name)
-            let title = found.flatMap { $0.exists ? label(path: $0.path, title: Days.shown(name)) : nil } ?? Days.shown(name)
+            let title = found.flatMap { $0.exists ? title(of: $0.path, or: Days.shown(name)) : nil } ?? Days.shown(name)
             let emblem = found.map { emblem(path: $0.path, title: title) } ?? Emblem(title: title, kindSymbol: Days.shown(name) != name ? "calendar" : nil, letter: false)
             return Related(written: value, name: name, title: title, emblem: emblem)
         }
     }
 
-    /// What a note is shown as called: its title, or — never given one —
-    /// its first words, as the engine's index has them.
     /// How long a note's file is, in bytes: a guess at its card's height before it is drawn.
     func bytes(of path: String) -> Double {
         if let known = knownBytes[path] { return known }
@@ -623,14 +639,6 @@ public final class GraphStore {
         let bytes = ((try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? NSNumber)?.doubleValue ?? 400
         knownBytes[path] = bytes
         return bytes
-    }
-
-    public func label(path: String, title: String) -> String {
-        if let open = drafts[path] { return open.label }
-        if let known = knownLabels[path] { return known }
-        let label = ((try? engine.page(path: path)) ?? nil)?.label ?? Days.shown(title)
-        if !path.isEmpty { knownLabels[path] = label }
-        return label
     }
 
     /// The day or the week a few words ask for — "today", "last tuesday",
@@ -660,7 +668,7 @@ public final class GraphStore {
         let typed = typed.trimmingCharacters(in: .whitespaces)
         func offer(_ page: PageInfo, detail: String? = nil, found: Bool = false) -> EditorOffer {
             let symbol = found ? "text.magnifyingglass" : (emblem(page).symbol ?? "doc.text")
-            return EditorOffer(name: Prism.linkName(path: page.path) ?? page.title, title: Self.shown(page), detail: detail, symbol: symbol)
+            return EditorOffer(name: page.name, title: Self.shown(page), detail: detail, symbol: symbol)
         }
         // Nothing typed yet: what was written last.
         guard !typed.isEmpty else {
@@ -676,9 +684,9 @@ public final class GraphStore {
         }
         let named = (try? engine.complete(typed: typed, limit: 6)) ?? []
         // Notes of one title are told apart by their files' names.
-        let shared = sharedLabels(among: named)
+        let shared = sharedTitles(among: named)
         for page in named where seen.insert(page.path).inserted {
-            offers.append(offer(page, detail: shared.contains(page.label) ? Prism.linkName(path: page.path) : nil))
+            offers.append(offer(page, detail: shared.contains(page.title) ? Prism.linkName(path: page.path) : nil))
         }
         for hit in (try? engine.search(typed: typed, limit: 8)) ?? [] where seen.insert(hit.path).inserted && offers.count < 7 {
             guard let page = (try? engine.page(path: hit.path)) ?? nil else { continue }
@@ -692,22 +700,22 @@ public final class GraphStore {
         return offers
     }
 
-    /// The labels more than one of these pages is shown by: what a list
+    /// The titles more than one of these pages is shown by: what a list
     /// must say more about, for its rows to be told apart.
-    func sharedLabels(among pages: [PageInfo]) -> Set<String> {
+    func sharedTitles(among pages: [PageInfo]) -> Set<String> {
         var once = Set<String>()
         var shared = Set<String>()
-        for page in pages where !once.insert(page.label).inserted { shared.insert(page.label) }
+        for page in pages where !once.insert(page.title).inserted { shared.insert(page.title) }
         return shared
     }
 
     /// What a page is shown as called in a list: a day by its date in full.
     static func shown(_ page: PageInfo) -> String {
-        guard page.kind == "day" else { return page.label }
+        guard page.kind == "day" else { return page.title }
         let read = DateFormatter()
         read.locale = Locale(identifier: "en_US_POSIX")
         read.dateFormat = "yyyy-MM-dd"
-        guard let day = read.date(from: page.title) else { return page.label }
+        guard let day = read.date(from: page.name) else { return page.title }
         return day.formatted(date: .complete, time: .omitted)
     }
 
@@ -715,8 +723,8 @@ public final class GraphStore {
     /// what its first card is shown as called.
     public func title(of river: River) -> String {
         // A note's river is called by the note.
-        if river.name == nil, let page = river.mentions { return label(path: page, title: river.cards.first { $0.path == page }?.title ?? Prism.linkName(path: page) ?? page) }
-        return river.name ?? river.cards.first.map { label(path: $0.path, title: $0.title) } ?? "New River"
+        if river.name == nil, let page = river.mentions { return title(of: page) }
+        return river.name ?? river.cards.first.map { title(of: $0.path, or: $0.title) } ?? (river.query == nil ? "New River" : "Query")
     }
 
     /// Every name a page answers to: its file's, its title, its aliases.
@@ -738,7 +746,7 @@ public final class GraphStore {
     /// A river of every page that speaks of one, each card showing where: the
     /// note's own river, as Open as River makes it.
     public func openMentions(of page: String) {
-        openAsRiver(path: page, title: (try? engine.page(path: page))??.title ?? Prism.linkName(path: page) ?? page)
+        openAsRiver(path: page, title: title(of: page))
     }
 
     /// A new row at the top of today — under its title, if it has one —
@@ -834,9 +842,14 @@ public final class GraphStore {
     /// its own — two notes may have one title, and a title may change. A
     /// page not written yet has no file, and is linked to by its title.
     public func linkName(path: String, title: String) -> String {
+        // A day's page is its date, and a note with no name its file's: written yet or not.
+        if path.hasPrefix("daily/") || path.hasPrefix("weekly/") || Self.unwritten.isUntitled(path: path) { return Prism.linkName(path: path) ?? title }
         let there = drafts[path]?.exists ?? (((try? engine.page(path: path)) ?? nil) != nil)
         return there ? (Prism.linkName(path: path) ?? title) : title
     }
+
+    /// A note with nothing in it: what a path alone says of one.
+    private static let unwritten = NoteEditor.open(source: "")
 
     func name(of card: Card) -> String { linkName(path: card.path, title: card.title) }
 
@@ -896,7 +909,7 @@ public final class GraphStore {
         if let dated = dateTitle(name: key) {
             label = dated
         } else if let found = resolve(name), found.exists {
-            let shown = self.label(path: found.path, title: name)
+            let shown = self.title(of: found.path, or: name)
             if shown != key { label = shown }
         }
         labels[key] = .some(label)
@@ -939,7 +952,7 @@ public final class GraphStore {
         if target?.exists != true, let saved = riverNamed(name) { return openSaved(saved) }
         let river = river ?? self.river
         let path = target?.path ?? engine.pathForTitle(title: name)
-        let title = target.flatMap { $0.exists ? (try? engine.page(path: $0.path))??.title : nil } ?? name
+        let title = title(of: path, or: name)
         river.open(Card(path: path, title: title), after: card)
         rememberRivers()
     }
@@ -1105,13 +1118,7 @@ public final class GraphStore {
     /// The same, of a path. The file itself is asked, not the index:
     /// a note just made is there before it is indexed.
     private func isGone(path: String) -> Bool {
-        NoteEditor.open(source: "").isUntitled(path: path) && ((try? engine.read(path: path)) ?? nil) == nil
-    }
-
-    /// What a card is called until its note is read: the page's title —
-    /// or, for a page not written yet, the name it was linked by.
-    private func title(of path: String, named name: String) -> String {
-        ((try? engine.page(path: path)) ?? nil)?.title ?? name
+        Self.unwritten.isUntitled(path: path) && ((try? engine.read(path: path)) ?? nil) == nil
     }
 
     /// Makes a river what its file says: its cards, in order, and how it
@@ -1126,7 +1133,7 @@ public final class GraphStore {
             let path = path(named: held.title)
             guard !isGone(path: path) else { return nil }
             // A page may have several cards, each of a row of its own: each is found by both.
-            var card = open.removeValue(forKey: Card.spot(path: path, focus: held.focus)) ?? Card(path: path, title: title(of: path, named: held.title), focus: held.focus)
+            var card = open.removeValue(forKey: Card.spot(path: path, focus: held.focus)) ?? Card(path: path, title: title(of: path, or: held.title), focus: held.focus)
             card.folded = folded.contains(path)
             card.foldedRows = held.foldedRows
             return card
@@ -1261,7 +1268,7 @@ public final class GraphStore {
         river.cards = saved.cards.compactMap { card in
             let path = path(named: card.title)
             guard !isGone(path: path) else { return nil }
-            var made = Card(path: path, title: title(of: path, named: card.title), focus: card.focus)
+            var made = Card(path: path, title: title(of: path, or: card.title), focus: card.focus)
             made.folded = folded.contains(path)
             made.foldedRows = card.foldedRows
             return made
@@ -1481,7 +1488,7 @@ public final class GraphStore {
         let action = remember(shut: [(card, river.cards.firstIndex { $0.id == id } ?? 0, found)], in: river)
         river.close(id)
         rememberRivers()
-        undoable("\(found ? "Removed" : "Closed") “\(label(path: card.path, title: card.title))”") { [weak self, weak river] in
+        undoable("\(found ? "Removed" : "Closed") “\(title(of: card.path, or: card.title))”") { [weak self, weak river] in
             guard let self, let river else { return }
             self.shut.removeAll { $0.action == action }
             self.restore(river, to: before)
@@ -1494,7 +1501,7 @@ public final class GraphStore {
         guard let card = river.card(id) else { return }
         let before = stood(river)
         let draft = draft(path: card.path, title: card.title)
-        let said = draft.label
+        let said = draft.title
         draft.saveNow()
         let written = (try? engine.read(path: card.path)) ?? nil
         draft.delete()
@@ -2027,8 +2034,6 @@ public final class River: Identifiable {
         cards.append(card)
     }
 
-    /// What stands for it on its tab: its icon, or a letter of its name.
-    public var emblem: Emblem { Emblem(title: title, icon: icon, color: color) }
     /// Whether it has anything of its own to be shown by.
     public var isStyled: Bool { name != nil || icon != nil || color != nil }
 
@@ -2049,10 +2054,6 @@ public final class River: Identifiable {
 
     /// The card shown at a spot: held, or found.
     public func card(spot: String) -> Card? { all.first { $0.spot == spot } }
-
-    public var title: String {
-        name ?? cards.first.map { Days.shown($0.title) } ?? (query == nil ? "New River" : "Query")
-    }
 
     /// Opens a card after another — or scrolls to it, if the page is open already.
     public func open(_ card: Card, after: Card.ID? = nil) {
@@ -2177,7 +2178,6 @@ public final class PageDraft {
     public private(set) var exists = false
     /// The note. Another takes its place when the file is read again.
     public private(set) var editor: NoteEditor
-    public private(set) var title: String
     /// Moves whenever the note changes, by any hand: what a view showing
     /// something of it — its summary, whether it is blank — redraws on.
     public private(set) var revision = 0
@@ -2247,7 +2247,6 @@ public final class PageDraft {
     init(store: GraphStore, path: String, title: String) {
         self.store = store
         self.path = path
-        self.title = title
         fallbackTitle = title
         editor = NoteEditor.open(source: "")
         read()
@@ -2266,7 +2265,6 @@ public final class PageDraft {
         editor = NoteEditor.open(source: file)
         isProse = chosenProse()
         editor.setProse(prose: isProse)
-        title = editor.title() ?? ((try? store?.engine.page(path: path)) ?? nil)?.title ?? fallbackTitle
         isConflicted = conflictCount(source: file) > 0
         revision += 1
     }
@@ -2307,6 +2305,11 @@ public final class PageDraft {
         return editor.isBlank()
     }
 
+    /// Whether a line is words, and not a rule of dashes: what the engine titles a note by.
+    private static func saysSomething(_ line: String) -> Bool {
+        line.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) || $0.value >= 0x1F000 }
+    }
+
     /// The page's first words, for a card folded to its title.
     public var summary: String {
         _ = revision
@@ -2316,7 +2319,7 @@ public final class PageDraft {
             .map { inlinePlainText(text: $0.replacingOccurrences(of: marks, with: "", options: .regularExpression)) }
             .filter { !$0.isEmpty }
         // An untitled note is called by its first words: they are not said twice.
-        if isUntitled, !lines.isEmpty { lines.removeFirst() }
+        if isUntitled, let first = lines.firstIndex(where: Self.saysSomething) { lines.removeFirst(first + 1) }
         return lines.prefix(3).joined(separator: "  ")
     }
 
@@ -2438,18 +2441,26 @@ public final class PageDraft {
         return editor.isUntitled(path: path)
     }
 
-    /// What the note is called where it is shown: its title, or — never
-    /// given one — its first words. The engine's rule.
-    public var label: String {
+    /// What the note is called, as it is being written: the engine's one
+    /// rule. One not written yet goes by the name it was asked for by.
+    public var title: String {
         _ = revision
-        return Days.shown(editor.title() == nil && !isUntitled ? title : editor.label(path: path))
+        if !exists, NotePath.isNote(path), editor.heading() == nil, !isUntitled { return fallbackTitle }
+        return editor.title(path: path)
+    }
+
+    /// What a query in the note means by `{this}`: a name that leads to it,
+    /// as its first words, or a date as it is read, may not.
+    public var ownName: String {
+        isUntitled || !NotePath.isNote(path) ? Prism.linkName(path: path) ?? title : title
     }
 
     public var markdown: String { editor.markdown() }
 
     public func rename(to newTitle: String) {
         let newTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let store, !newTitle.isEmpty, newTitle != title else { return }
+        // Called this already by its first words, it is not yet titled so.
+        guard let store, !newTitle.isEmpty, newTitle != title || isUntitled else { return }
         saveNow()
         if exists {
             // The engine's to do: it sees to the links. Refused — a date is a day's page, not a title — nothing changes.
@@ -2457,7 +2468,6 @@ public final class PageDraft {
         } else {
             // Not written yet: it is made with this title.
             editor.setTitle(title: newTitle)
-            title = newTitle
             changed()
         }
     }
@@ -2607,7 +2617,7 @@ public final class PageDraft {
         unsaved = false
         // A page not yet written, left with nothing in it, is not made.
         if !exists, editor.isBlank(), editor.fields().isEmpty { return }
-        if !exists, editor.title() == nil, NotePath.isNote(path), !editor.isUntitled(path: path) {
+        if !exists, editor.heading() == nil, NotePath.isNote(path), !editor.isUntitled(path: path) {
             // A new note is titled by its first heading — but never by a file's name that says nothing.
             editor.setTitle(title: title)
         }

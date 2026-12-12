@@ -284,9 +284,9 @@ impl NoteDocument {
 
     // --- What it says ------------------------------------------------------
 
-    /// The note's title, for a note kept at `path`.
+    /// What the note, kept at `path`, is called, to be shown.
     pub fn title(&self, path: String) -> String {
-        self.lock().title(&path)
+        crate::shown_title(&path, self.lock().title(&path))
     }
 
     /// Retitles the note: its first heading, made if it has none.
@@ -296,7 +296,7 @@ impl NoteDocument {
 
     pub fn meta(&self, path: String) -> NoteMeta {
         let meta = self.lock().meta(&path);
-        NoteMeta { names: meta.names(), title: meta.title, aliases: meta.aliases, tags: meta.tags, is_private: meta.private }
+        NoteMeta { names: meta.names(), title: crate::shown_title(&path, meta.title), aliases: meta.aliases, tags: meta.tags, is_private: meta.private }
     }
 
     pub fn references(&self) -> NoteReferences {

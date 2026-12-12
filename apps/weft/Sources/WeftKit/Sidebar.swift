@@ -112,7 +112,7 @@ struct Sidebar: View {
     /// A river open and not saved: its name in italics, as a thing in passing is; closed from its row.
     private func openRow(_ river: River) -> some View {
         let place = SidebarPlace.open(river.id)
-        return row(store.title(of: river), river.emblem, isShown: store.shownPlace == place, italic: true, place: place, pick: .place(place))
+        return row(store.title(of: river), store.emblem(of: river), isShown: store.shownPlace == place, italic: true, place: place, pick: .place(place))
         .overlay(alignment: .trailing) {
             if hovered == place {
                 Button { close(river) } label: {

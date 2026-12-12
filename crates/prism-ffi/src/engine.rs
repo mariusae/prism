@@ -171,7 +171,13 @@ pub struct RenameResult {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PageInfo {
     pub path: String,
+    /// What it is called, to be shown: its title; a day's or a week's,
+    /// its date as it is read; for a note never given one, its first
+    /// words. It may change, and two pages may share one.
     pub title: String,
+    /// What tells it from every other page: its file's name, which links
+    /// to it are written with. For a day, `2026-11-12`.
+    pub name: String,
     /// `day`, `week` or `note`.
     pub kind: String,
     pub is_private: bool,
@@ -183,11 +189,7 @@ pub struct PageInfo {
     /// epoch: read off git's history, not written in the page.
     pub created: Option<i64>,
     pub modified: Option<i64>,
-    /// What to show it as called: its title, or — for a note never given
-    /// one — its first words.
-    pub label: String,
-    /// Whether it was never given a title: `title` is then its file's
-    /// name, which a link to it says and nothing should show.
+    /// Whether it was never given a title: `title` is its first words.
     pub is_untitled: bool,
 }
 
@@ -379,9 +381,9 @@ pub struct SavedRiver {
 
 fn page(row: NoteRow) -> PageInfo {
     PageInfo {
-        label: crate::shown_label(&row.path, row.label),
+        title: crate::shown_title(&row.path, row.title),
+        name: NoteKind::link_name(&row.path).unwrap_or(&row.path).to_owned(),
         path: row.path,
-        title: row.title,
         kind: row.kind,
         is_private: row.private,
         is_conflicted: row.conflicted,
@@ -844,7 +846,9 @@ impl PrismEngine {
         }
         // Not written yet, or a day: linked to by what it would be called.
         let mut names: Vec<String> = NoteKind::link_name(&path).map(str::to_owned).into_iter().collect();
-        names.push(NoteKind::fallback_title(&path));
+        if !NoteKind::is_unnamed(&path) {
+            names.push(NoteKind::path_title(&path));
+        }
         Ok(Links::backlinks(&db, &names)?.into_iter().map(link).collect())
     }
 
@@ -871,7 +875,7 @@ impl PrismEngine {
             let links = by_source.remove(&source).unwrap_or_default();
             found.push(LinkedFrom { page: page(row), links });
         }
-        found.sort_by(|a, b| b.page.modified.cmp(&a.page.modified).then_with(|| a.page.label.cmp(&b.page.label)));
+        found.sort_by(|a, b| b.page.modified.cmp(&a.page.modified).then_with(|| a.page.title.cmp(&b.page.title)));
         Ok(found)
     }
 
@@ -897,7 +901,7 @@ impl PrismEngine {
             .engine
             .search(&self.db(), &typed, limit as usize)?
             .into_iter()
-            .map(|hit| SearchHit { title: crate::shown_label(&hit.path, hit.title), path: hit.path, snippet: hit.snippet })
+            .map(|hit| SearchHit { title: crate::shown_title(&hit.path, hit.title), path: hit.path, snippet: hit.snippet })
             .collect())
     }
 
@@ -1014,7 +1018,7 @@ impl PrismEngine {
             if let Some(query) = &river.query {
                 let held = held_paths(&self.db(), &river.cards);
                 let found = prism::index::query::run_text(&self.db(), &query.to_string(), &prism::index::QueryOptions { this: None })?;
-                count += found.pages.iter().filter(|page| !held.contains(&page.path) && !river.hidden.contains(&page.title)).count();
+                count += found.pages.iter().filter(|row| !held.contains(&row.path) && !river.hidden.contains(&row.title) && !NoteKind::link_name(&row.path).is_some_and(|name| river.hidden.iter().any(|hidden| hidden == name))).count();
             }
             entries.push(RiverEntry { name, icon: river.icon, color: river.color, place: river.place, is_query: river.query.is_some(), count: count as u32 });
         }
@@ -1046,7 +1050,7 @@ impl PrismEngine {
         let mut found = Vec::new();
         if let Some(query) = &river.query {
             let outcome = prism::index::query::run_text(&db, query, &prism::index::QueryOptions { this: None })?;
-            found = outcome.pages.into_iter().map(page).filter(|page| !paths.contains(&page.path) && !river.hidden.contains(&page.title)).collect();
+            found = outcome.pages.into_iter().map(page).filter(|page| !paths.contains(&page.path) && !river.hidden.contains(&page.name) && !river.hidden.contains(&page.title)).collect();
         }
         Ok(Some(RiverPages { river, held, found }))
     }
@@ -1113,7 +1117,7 @@ mod tests {
         sources.sort();
         // Itself and the river are left out; Cart's two links are one entry.
         assert_eq!(sources, vec![("notes/atlas.md", 1), ("notes/cart.md", 2)]);
-        assert_eq!(found.iter().find(|f| f.page.path == "notes/atlas.md").unwrap().page.label, "Atlas");
+        assert_eq!(found.iter().find(|f| f.page.path == "notes/atlas.md").unwrap().page.title, "Atlas");
     }
 
     #[test]

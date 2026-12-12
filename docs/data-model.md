@@ -176,28 +176,40 @@ that is another page's own name, title or alias
 `Catalog::duplicates` lists the titles and aliases more than one page
 has, for an app that wants to show them.
 
-### Untitled notes and labels
+### Titles, and untitled notes
 
 A note is **untitled** when it has no first `# Heading` and its file's
 name says nothing: only an id, or `untitled`, or `untitled-` and a stamp
-(`notes/untitled-2026-11-10-135831-jmgs.md`). Its *title* is then its
-own name — which is what a link to any page says — but nothing shows it.
+(`notes/untitled-2026-11-10-135831-jmgs.md`). That name
+is what a link to it says, as a link to any page does; nothing shows it.
 
-**Its first words are its name.** Everywhere a titled note goes by its
-title, an untitled one goes by its label (`Note::names`): it is what the
-catalog lists and orders it by, what completion and `title:` find it
-by, what a link written by hand — `[[Ads paper]]` — resolves to, at a
-title's rank, and what search ranks it by and shows it under. Its
-first words changed, its name is changed. A note with no title and
-nothing written has no name: "Untitled" is what many are shown as, not
-what one is called.
+**A page has one title** (`note::title`, asked as `Note::title` and
+`Session::title`), and it is what the page is called wherever it is
+shown — lists, links, the notes linking here, search, commit messages.
+It is the first of these there is:
 
-What a note is shown as called is its **label** (`note::label`,
-`Note::label`, `Session::label`): a titled note's title; an untitled
-one's first words — the first line of its body that says anything, markup
-taken out, cut to 80 characters — or "Untitled" when nothing is written.
-The catalog keeps `label` and `untitled` beside `title`, so a list of any
-length shows labels without reading a note.
+1. its heading, when the body opens with one;
+2. its file's name, when that says something: `manifold-2`, a date;
+3. its first words — the first line of its body with a letter, a digit
+   or an emoji in it, markup taken out, entities read, an address shown
+   as the editor shows it, cut to 80 characters;
+4. "Untitled".
+
+A day's or a week's is its date, which the apps are given as it reads:
+`PageInfo.title` is "Nov 12, 2026". What *identifies* a page is never
+its title but its file's name (`PageInfo.name`, `link_name`): that is
+what links, rivers and queries write. What asks whether a note has been
+given a title asks for its heading (`Note::heading`).
+
+**An untitled note answers to its first words** (`Note::names`): they
+are what completion and `title:` find it by, and what a link written by
+hand — `[[Ads paper]]` — resolves to, at a title's rank. Its first words
+changed, its name is changed. A note with no title and nothing written
+has no name: "Untitled" is what many are shown as, not what one is
+called.
+
+The catalog keeps `title`, and `untitled` beside it, so a list of any
+length is shown without reading a note.
 
 ## 3. A note
 
@@ -336,8 +348,8 @@ has. Of two pages titled Manifold, a link written `[[Manifold]]` is one
 page's only, and a link written `[[manifold-2]]` is the other's.
 
 **What a link shows is computed.** `[[project-atlas]]` shows the page's
-label — its title, or an untitled note's first words — wherever an
-editor draws it; `[[project-atlas|the project]]` shows the words given.
+title — an untitled note's is its first words — wherever an editor
+draws it; `[[project-atlas|the project]]` shows the words given.
 What is written is not changed by it.
 
 **A tag is a word, not a pointer.** `#person` and `tags: [Person]` match
@@ -776,11 +788,11 @@ written, snapshotted and indexed in about 4 ms (release build).
 
 ## 15. The index schema
 
-### `catalog` — pages, names, fields (version 6)
+### `catalog` — pages, names, fields (version 7)
 
 ```sql
-notes       (path PRIMARY KEY, title, kind, private, conflicted, blank, label, untitled)
-            -- indexed on (label, path); on path where conflicted
+notes       (path PRIMARY KEY, title, kind, private, conflicted, blank, untitled)
+            -- indexed on (title, path); on path where conflicted
 note_names  (key, name, path, rank)                 -- indexed on key, on path
 name_words  (suffix, path, score)                   -- indexed on suffix, on path
 note_fields (path, key, position, value, number)    -- indexed on (path, key), on (key, value)
@@ -829,7 +841,7 @@ Asks: `backlinks` (given every name a page answers to), `outgoing`,
 order is read from), `unresolved` (names no page answers to; dates, tags
 and rivers left out).
 
-### `search` — full text (version 2)
+### `search` — full text (version 3)
 
 ```sql
 CREATE VIRTUAL TABLE search USING fts5(path UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2');
