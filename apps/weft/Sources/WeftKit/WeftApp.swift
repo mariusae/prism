@@ -96,7 +96,7 @@ public struct WeftMacApp: App {
                 }
             }
             CommandGroup(replacing: .sidebar) {
-                Button("Show or Hide the Sidebar") { actions.sidebar += 1 }.keyboardShortcut("s", modifiers: [.command, .control])
+                Button("Show or Hide the Sidebar") { actions.sidebar += 1 }.keyboardShortcut("/")
             }
             // Formatting, and what is done to rows: each with its keys, which are said here so that they are found.
             // Bike 2's Format and Outline menus, with its keys: the note's while it is written in,
