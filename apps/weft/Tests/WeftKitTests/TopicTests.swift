@@ -56,7 +56,14 @@ final class TopicTests: XCTestCase {
         // A note made in it is of the topic, and so found in it.
         let made = try XCTUnwrap(store.newNote(saying: "one more"))
         XCTAssert(file(folder, made.path).contains("- idle-thoughts"), file(folder, made.path))
-
+        // Nor is one named as it is made, in Quick Open, any less of it.
+        let named = try XCTUnwrap(store.newPage(title: "On a Boat"))
+        XCTAssert(file(folder, named.path).contains("- idle-thoughts"), file(folder, named.path))
+        XCTAssert(file(folder, named.path).contains("# On a Boat"), file(folder, named.path))
+        // Made in any other river, it is of no topic.
+        store.currentRiver = store.rivers.firstIndex { $0 === other }!
+        let apart = try XCTUnwrap(store.newPage(title: "Apart"))
+        XCTAssertFalse(file(folder, apart.path).contains("idle-thoughts"), file(folder, apart.path))
     }
 
     func testATopicsRiverNamedIsItsHomeAndIsOpenedAgain() throws {

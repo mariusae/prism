@@ -1055,10 +1055,7 @@ public final class GraphStore {
         // Or it is written already — pasted — and is as it was written.
         guard (try? engine.write(path: path, content: written ?? said.map { "- \($0)\n" } ?? "")) != nil else { return nil }
         let card = Card(path: path, title: name)
-        // Made in a topic's river: it is of the topic, and so stays in its river.
-        if let topic = topic(of: river) { draft(path: path, title: name).relate(Prism.linkName(path: topic) ?? topic) }
-        // Stamped with the day it is made: its day lists it. The pill's x takes it off.
-        draft(path: path, title: name).stamp(Days.name(Date()))
+        made(draft(path: path, title: name))
         river.open(card, after: river.selected)
         if said == nil, written == nil { river.writing = card.id }
         rememberRivers()
@@ -1580,12 +1577,19 @@ public final class GraphStore {
         }
     }
 
+    /// What every note made here is given, titled or not.
+    private func made(_ draft: PageDraft) {
+        // Made in a topic's river: it is of the topic, and so stays in its river.
+        if let topic = topic(of: river) { draft.relate(Prism.linkName(path: topic) ?? topic) }
+        // Stamped with the day it is made: its day lists it. The pill's x takes it off.
+        draft.stamp(Days.name(Date()))
+    }
+
     /// Makes a new note of a title, and opens it to be written in.
     @discardableResult
     public func newPage(title: String) -> Card? {
         guard let path = try? engine.createNote(title: title) else { return nil }
-        // Stamped with the day it is made: its day lists it. The pill's x takes it off.
-        draft(path: path, title: title).stamp(Days.name(Date()))
+        made(draft(path: path, title: title))
         let card = Card(path: path, title: title)
         river.open(card, after: river.selected)
         river.writing = card.id
