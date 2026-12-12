@@ -155,6 +155,12 @@ struct CardView: View {
         .onTapGesture { river.selected = card.id }
         .onHover { isHovered = $0 }
         .contextMenu { Deferred { menu } }
+        // Two fingers across it: right, into the Inbox or out; left, closed or archived — as on the phone.
+        .modifier(CardSwipe(
+            leading: draft.exists ? [.inbox(store, path: card.path, title: draft.title)] : [],
+            trailing: SwipeAction.away(store, card: card, draft: draft, in: river),
+            enabled: !isRenaming
+        ))
         .task(id: store.indexRevision) { refresh() }
         .onChange(of: bodyHeight) { _, height in store.cardHeights[card.spot] = height }
         // The row it showed is in the note no more: it shows the note.

@@ -332,7 +332,7 @@ struct PictureHarness: View {
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: Measures.cardRadius, style: .continuous).fill(Color.inkCard))
-                        .modifier(CardSwipe(leading: [SwipeAction(name: "To Do", symbol: "circle", tint: .orange) {}], trailing: [SwipeAction(name: "Close", symbol: "xmark", tint: .gray) {}], enabled: true))
+                        .modifier(CardSwipe(leading: [SwipeAction(name: "Inbox", symbol: "tray.and.arrow.down", tint: .blue) {}], trailing: [SwipeAction(name: "Close", symbol: "xmark", tint: .gray) {}], enabled: true))
                     }
                 }
                 .padding(.horizontal, 10)

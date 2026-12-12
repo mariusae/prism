@@ -213,6 +213,14 @@ enum Snapshot {
         if let title = environment["WEFT_ARCHIVE"], let card = store.river.cards.first(where: { $0.title == title }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { store.toggleArchived(path: card.path, title: card.title, closing: card.id, in: store.river) }
         }
+        // WEFT_SWIPE=120: two fingers swept that far over what is 300 points down the window's middle — left, if less than nothing.
+        if let far = Double(environment["WEFT_SWIPE"] ?? "") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                let at = NSPoint(x: window.frame.width * 0.6, y: window.frame.height - 300)
+                for step in 0..<10 { _ = CardSweeps.hear(step == 0 ? .began : .changed, dx: far / 10, dy: 0, at: at, in: window) }
+                print("swept:", CardSweeps.hear(.ended, dx: 0, dy: 0, at: at, in: window))
+            }
+        }
         let delay = Double(environment["WEFT_DELAY"] ?? "") ?? 2
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             // WEFT_FOLD_LATE=A|B: those cards folded once the window is up.

@@ -93,8 +93,8 @@ extension View {
 
 /// One card of a river on the phone: a note, written in where it stands.
 ///
-/// What is done to a card most is a swipe: right, to make it a to-do or
-/// send it to the inbox; left, to close or delete it. Its title folds it;
+/// What is done to a card most is a swipe: right, to put it in the Inbox
+/// or take it out; left, to close or archive it. Its title folds it;
 /// held, it gives its menu, or is picked up to be moved. The card being
 /// written in, or tapped last, has a strip of controls under it.
 struct PhoneCard: View {
@@ -696,26 +696,10 @@ struct PhoneCard: View {
     // MARK: Swipes
 
     private var leadingActions: [SwipeAction] {
-        guard draft.exists, !isDay else { return [] }
-        let inbox = store.isInInbox(card.path)
-            ? SwipeAction(name: "Out of Inbox", symbol: "tray.and.arrow.up", tint: .blue) { store.toggleInbox(path: card.path, title: draft.title) }
-            : SwipeAction(name: "Inbox", symbol: "tray.and.arrow.down", tint: .blue) { store.toggleInbox(path: card.path, title: draft.title) }
-        return [inbox]
+        draft.exists ? [.inbox(store, path: card.path, title: draft.title)] : []
     }
 
-    private var trailingActions: [SwipeAction] {
-        var actions: [SwipeAction] = []
-        // Archived, or back: kept as it is, out of the way — a day too. (Deleting is in the card's menu.)
-        if draft.exists {
-            let archived = store.isArchived(card.path)
-            actions.append(SwipeAction(name: archived ? "Unarchive" : "Archive", symbol: archived ? "archivebox.fill" : "archivebox", tint: .indigo) {
-                withAnimation(.snappy(duration: 0.2)) { store.toggleArchived(path: card.path, title: draft.title, closing: card.id, in: river) }
-            })
-        }
-        actions.append(SwipeAction(name: river.isFound(card.id) ? "Remove" : "Close", symbol: "xmark", tint: .gray) { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } })
-        // Outer first: a full swipe closes; archiving takes a tap.
-        return actions.reversed()
-    }
+    private var trailingActions: [SwipeAction] { SwipeAction.away(store, card: card, draft: draft, in: river) }
 
     // MARK: Menus
 
@@ -974,188 +958,6 @@ struct PhoneCardMove: DropDelegate {
         guard to != from else { return }
         withAnimation(.snappy(duration: 0.28)) { river.move(held.id, toPlace: to) }
         UISelectionFeedbackGenerator().selectionChanged()
-    }
-}
-
-// MARK: - Swiping a card aside
-
-/// Something a swipe does to a card.
-struct SwipeAction {
-    var name: String
-    var symbol: String
-    var tint: Color
-    var run: () -> Void
-}
-
-/// A card swiped aside shows what the swipe would do: a little way, and
-/// its actions wait to be tapped; far enough, and the outer one is done
-/// on letting go. `leading` shows when swiped right, `trailing` when
-/// swiped left; in each the outer action is first.
-struct CardSwipe: ViewModifier {
-    var leading: [SwipeAction]
-    var trailing: [SwipeAction]
-    var enabled: Bool
-    @State private var offset: CGFloat = 0
-    /// Where it rests, open: ± the width of the actions shown.
-    @State private var rest: CGFloat = 0
-    @State private var committing = false
-    @State private var size: CGSize = .zero
-
-    private static let button: CGFloat = 84, gap: CGFloat = 10
-
-    private func open(_ actions: [SwipeAction]) -> CGFloat {
-        actions.isEmpty ? 0 : Self.button * CGFloat(actions.count) + Self.gap * CGFloat(actions.count + 1)
-    }
-
-    private var side: [SwipeAction] { offset > 0 ? leading : trailing }
-    private var threshold: CGFloat { max(open(side) + 40, size.width * 0.55) }
-
-    func body(content: Content) -> some View {
-        content
-            .offset(x: offset)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .background { if offset != 0 { actions } }
-            .overlay {
-                // Open, a tap anywhere on the card closes it.
-                // Over the card where it now is — not over the actions beside it, which are for tapping.
-                if rest != 0 { Color.clear.contentShape(Rectangle()).offset(x: offset).onTapGesture { settle(to: 0) } }
-            }
-            .gesture(SidewaysPan(enabled: enabled, changed: changed, ended: ended))
-            .sensoryFeedback(.impact(weight: .medium), trigger: committing) { _, now in now }
-            .onChange(of: enabled) { _, now in if !now { settle(to: 0) } }
-    }
-
-    private var actions: some View {
-        let shown = side
-        let pulled = abs(offset)
-        return HStack(spacing: Self.gap) {
-            // The outer action is at the screen's edge; past the threshold it takes all the room.
-            ForEach(Array((offset > 0 ? shown : shown.reversed()).enumerated()), id: \.offset) { _, action in
-                let isOuter = action.name == shown.first?.name
-                if !committing || isOuter {
-                    Button {
-                        settle(to: 0)
-                        action.run()
-                    } label: {
-                        Group {
-                            if size.height < 80 {
-                                // A short card: one capsule its height, the name beside the symbol.
-                                HStack(spacing: 4) {
-                                    Image(systemName: action.symbol).font(.system(size: 13, weight: .semibold))
-                                    Text(action.name).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
-                                }
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: committing ? .infinity : Self.button)
-                                .frame(height: max(size.height, 30))
-                                .background(Capsule().fill(action.tint))
-                            } else {
-                                // A capsule with its symbol, and under it what it does.
-                                VStack(spacing: 4) {
-                                    Image(systemName: action.symbol).font(.system(size: 19, weight: .semibold)).foregroundStyle(.white)
-                                        .frame(maxWidth: committing ? .infinity : Self.button)
-                                        .frame(height: 46)
-                                        .background(Capsule().fill(action.tint))
-                                    Text(action.name).font(.caption.weight(.medium)).foregroundStyle(Color.inkSecondary).lineLimit(1).minimumScaleFactor(0.7)
-                                }
-                            }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(.horizontal, Self.gap)
-        .frame(width: max(pulled, 0), alignment: offset > 0 ? .leading : .trailing)
-        .clipped()
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: offset > 0 ? .leading : .trailing)
-        .opacity(min(pulled / 40, 1))
-    }
-
-    private func changed(_ x: CGFloat) {
-        var to = rest + x
-        // A side with nothing to do gives a little, and no more.
-        if (to > 0 && leading.isEmpty) || (to < 0 && trailing.isEmpty) { to *= 0.15 }
-        offset = to
-        let past = abs(to) > threshold && !side.isEmpty
-        if past != committing { withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) { committing = past } }
-    }
-
-    private func ended(_ x: CGFloat, _ velocity: CGFloat) {
-        let shown = side
-        if committing, let outer = shown.first {
-            settle(to: 0)
-            outer.run()
-            return
-        }
-        let width = open(shown)
-        if rest != 0 {
-            // Open already: swiped back, it closes.
-            let back = (rest > 0) != (x > 0)
-            settle(to: back && (abs(x) > 24 || abs(velocity) > 300) ? 0 : rest)
-        } else if !shown.isEmpty, abs(offset) > 40 || abs(velocity) > 600 {
-            settle(to: offset > 0 ? width : -width)
-        } else {
-            settle(to: 0)
-        }
-    }
-
-    private func settle(to: CGFloat) {
-        rest = to
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-            offset = to
-            committing = false
-        }
-    }
-}
-
-/// A pan that begins only when it goes sideways: so that a river still
-/// scrolls under a finger that goes down it.
-private struct SidewaysPan: UIGestureRecognizerRepresentable {
-    var enabled: Bool
-    var changed: (CGFloat) -> Void
-    var ended: (CGFloat, CGFloat) -> Void
-
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var enabled = true
-
-        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard enabled, let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: pan.view)
-            return abs(velocity.x) > abs(velocity.y) * 1.4
-        }
-
-        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            // Beside taps, not beside other pans.
-            !(other is UIPanGestureRecognizer)
-        }
-
-        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
-            // A swipe that starts on a carousel of pictures turns it: the card stays where it is.
-            other is CarouselSwipe.Pan
-        }
-    }
-
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
-
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
-        let pan = UIPanGestureRecognizer()
-        pan.maximumNumberOfTouches = 1
-        pan.delegate = context.coordinator
-        return pan
-    }
-
-    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        context.coordinator.enabled = enabled
-    }
-
-    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let x = recognizer.translation(in: recognizer.view).x
-        switch recognizer.state {
-        case .changed: changed(x)
-        case .ended: ended(x, recognizer.velocity(in: recognizer.view).x)
-        case .cancelled, .failed: ended(0, 0)
-        default: break
-        }
     }
 }
 

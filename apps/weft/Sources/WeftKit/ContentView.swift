@@ -227,6 +227,7 @@ public struct ContentView: View {
 
         .foregroundStyle(Color.inkText)
         .tint(Color.inkAccent)
+        .onChange(of: showsQuickOpen) { _, shown in CardSweeps.isCovered = shown }
         .onChange(of: actions.quickOpen) { _, _ in
             if showsQuickOpen { showsQuickOpen = false } else { show(actions.typed) }
             actions.typed = ""

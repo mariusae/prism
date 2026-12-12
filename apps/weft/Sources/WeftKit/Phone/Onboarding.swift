@@ -119,7 +119,7 @@ struct Onboarding: View {
             VStack(spacing: 16) {
                 feature("plus", "Make a note", "Tap + below the river. A card is written as an outline; its menu switches it to text and back.")
                 feature("link", "Link as you write", "Type [[ or @ and choose a note, a day, or a river.")
-                feature("hand.draw", "Swipe a card", "Right, to make it a to-do or send it to the inbox. Left, to close or delete it.")
+                feature("hand.draw", "Swipe a card", "Right, to put it in the Inbox or take it out. Left, to close or archive it.")
                 feature("calendar", "Today", "The ⋯ menu opens today\u{2019}s note beside the others.")
             }
             .padding(.horizontal, 28)

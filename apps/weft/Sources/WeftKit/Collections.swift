@@ -154,7 +154,6 @@ extension GraphStore {
     /// the card is closed there too: put away is out of the way. Undo brings
     /// the note back, and its card.
     public func toggleArchived(path: String, title: String, closing card: Card.ID? = nil, in river: River? = nil) {
-        guard !path.hasPrefix("daily/"), !path.hasPrefix("weekly/") else { return }
         let draft = draft(path: path, title: title)
         let now = !draft.isMarked("archived")
         draft.setField("archived", values: now ? ["true"] : [])

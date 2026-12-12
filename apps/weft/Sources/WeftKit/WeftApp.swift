@@ -381,7 +381,7 @@ enum RiverKeys {
         self.actions = actions
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in handle(event) ? nil : event }
-        // Back and forward: a mouse's side buttons, and two fingers swept across, as in Safari.
+        // Back and forward: a mouse's side buttons, and two fingers swept across beside the cards.
         travel = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .scrollWheel]) { event in
             guard let store = self.store, let window = event.window, isRiverWindow(window) else { return event }
             if event.type == .otherMouseDown {
@@ -391,8 +391,12 @@ enum RiverKeys {
                 default: return event
                 }
             }
-            swept(event, store: store)
-            return event
+            // Over a card, the card's own (`CardSwipe`); anywhere else, back and forward.
+            switch CardSweeps.hear(event) {
+            case .taken: return nil
+            case .scrolling: return event
+            case .elsewhere: swept(event, store: store); return event
+            }
         }
         // ⌘ held, alone: the tabs say their numbers.
         flags = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
