@@ -348,6 +348,7 @@ enum RiverKeys {
     private static var monitor: Any?
     private static var flags: Any?
     private static var travel: Any?
+    private static var clicks: Any?
     /// Two fingers swept across, while they are: how far, and whether across from the first.
     private static var sweep: (distance: CGFloat, across: Bool)?
 
@@ -392,13 +393,19 @@ enum RiverKeys {
                 }
             }
             // Over what is looked at, its own scrolling.
-            if store.viewing != nil { return event }
+            if store.viewing != nil, ViewerKeys.holds(event.locationInWindow, in: window) { return event }
             // Over a card, the card's own (`CardSwipe`); anywhere else, back and forward.
             switch CardSweeps.hear(event) {
             case .taken: return nil
             case .scrolling: return event
             case .elsewhere: swept(event, store: store); return event
             }
+        }
+        // Clicked in the river, the keys are the river's again: what is read beside it lets go of them.
+        clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            if let store = self.store, store.viewing != nil, ViewerKeys.width > 0, let window = event.window, isRiverWindow(window),
+               !ViewerKeys.holds(event.locationInWindow, in: window), ViewerKeys.hasKeys(in: window) { window.makeFirstResponder(nil) }
+            return event
         }
         // ⌘ held, alone: the tabs say their numbers.
         flags = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
@@ -419,7 +426,7 @@ enum RiverKeys {
     private static func handle(_ event: NSEvent) -> Bool {
         guard let store, let actions, let window = event.window, window.isKeyWindow, window.attachedSheet == nil else { return false }
         // Pictures or a PDF looked at, over the river: the keys are theirs.
-        if store.viewing != nil, let viewer = ViewerKeys.shown(in: window) { return viewer.pressed(event) }
+        if store.viewing != nil, let viewer = ViewerKeys.shown(in: window), ViewerKeys.hasKeys(in: window) { return viewer.pressed(event) }
         // ⌘W closes the note in hand — the one being written in, else the
         // one chosen — whatever has the keys: heard here, ahead of the
         // window's own Close, which would take the window with it.

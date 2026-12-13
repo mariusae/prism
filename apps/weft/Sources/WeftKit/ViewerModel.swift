@@ -431,6 +431,25 @@ protocol ViewerHearing: AnyObject {
 
 @MainActor
 enum ViewerKeys {
+    static let besideKey = "Viewer.beside"
+    /// How wide the river's side of the window must be for what is looked at to stand beside it.
+    static let roomBeside: CGFloat = 780
+    /// How wide it stands at the window's right, beside the river: nothing, over it.
+    static var width: CGFloat = 0
+
+    /// Whether a place in a window is the viewer's: anywhere, when it is over the river.
+    static func holds(_ point: CGPoint, in window: NSWindow) -> Bool {
+        width == 0 || point.x >= (window.contentView?.bounds.width ?? 0) - width
+    }
+
+    /// Whether the window's keys are the viewer's: where what has them stands.
+    static func hasKeys(in window: NSWindow) -> Bool {
+        guard width > 0 else { return true }
+        guard let view = window.firstResponder as? NSView else { return false }
+        let place = view.convert(view.visibleRect, to: nil)
+        return holds(CGPoint(x: place.midX, y: place.midY), in: window)
+    }
+
     private static let shown = NSHashTable<AnyObject>.weakObjects()
     static func add(_ one: any ViewerHearing) { shown.add(one) }
     static func shown(in window: NSWindow) -> (any ViewerHearing)? {

@@ -82,6 +82,15 @@ public struct ContentView: View {
     }
     /// How wide the river's side of the window is: what the bar is fitted to.
     @State private var detailWidth: CGFloat = 900
+    /// What is looked at stands beside the river, to write as one reads, rather than over it.
+    @AppStorage(ViewerKeys.besideKey) private var viewsBeside = false
+    /// How much of the room it takes there.
+    @AppStorage("Viewer.share") private var viewerShare = 0.5
+    /// How wide it stands beside the river; nothing, where it is over it, or not there.
+    private var viewerWidth: CGFloat {
+        guard store.viewing != nil, viewsBeside, detailWidth >= ViewerKeys.roomBeside else { return 0 }
+        return min(max(detailWidth * viewerShare, 340), detailWidth - 380).rounded()
+    }
 
     public init(store: GraphStore, actions: WindowActions) {
         self.store = store
@@ -102,6 +111,7 @@ public struct ContentView: View {
             Sidebar(store: store, onSearch: { show("") })
                 .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 400)
         } detail: {
+            HStack(spacing: 0) {
             RiverView(store: store, river: store.river, onQuickOpen: { show("") }, onOverview: { showsOverview = true })
                 .id(store.river.id)
                 // Pinched together, the river is seen whole; the river itself stays under it, where it was.
@@ -114,8 +124,20 @@ public struct ContentView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.16), value: showsOverview)
-                // Pictures, or a PDF, looked at: over the river, which stays as it was under them.
-                .overlay { if let viewing = store.viewing { ViewerPanel(store: store, viewing: viewing).id(viewing.id).transition(.opacity) } }
+                Color.clear.frame(width: viewerWidth)
+            }
+                // What is looked at: over the river, which stays as it was under it, or beside it.
+                // One view either way, so that it stays where it is read to as it goes from one to the other.
+                .overlay(alignment: .trailing) {
+                    if let viewing = store.viewing {
+                        ViewerPanel(store: store, viewing: viewing).id(viewing.id)
+                            .frame(width: viewerWidth > 0 ? viewerWidth : nil)
+                            .environment(\.viewerHasRoomBeside, detailWidth >= ViewerKeys.roomBeside)
+                            .overlay(alignment: .leading) { if viewerWidth > 0 { ViewerDivider(share: $viewerShare, room: detailWidth) } }
+                            .transition(.opacity)
+                    }
+                }
+                .onChange(of: viewerWidth, initial: true) { _, width in ViewerKeys.width = width }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { detailWidth = $0 }
                 .overlay(alignment: .top) {
                     if showsQuickOpen {
@@ -150,7 +172,7 @@ public struct ContentView: View {
                 // Finding in the river: at its top right, as a document's find is.
                 .overlay(alignment: .topTrailing) {
                     if store.finding.isShown {
-                        FindBar(find: store.finding).padding(.top, 10).padding(.trailing, 34)
+                        FindBar(find: store.finding).padding(.top, 10).padding(.trailing, 34 + viewerWidth)
                             .transition(.opacity.combined(with: .offset(y: -6)))
                     }
                 }
@@ -235,11 +257,11 @@ public struct ContentView: View {
         .foregroundStyle(Color.inkText)
         .tint(Color.inkAccent)
         .onChange(of: showsQuickOpen) { _, shown in
-            CardSweeps.isCovered = shown || store.viewing != nil
-            // Somewhere else is gone to: what was looked at is done with.
-            if shown { store.viewing = nil }
+            CardSweeps.isCovered = shown || (store.viewing != nil && viewerWidth == 0)
+            // Somewhere else is gone to: what was looked at is done with — unless it stands beside.
+            if shown, viewerWidth == 0 { store.viewing = nil }
         }
-        .onChange(of: store.viewing) { _, viewing in CardSweeps.isCovered = showsQuickOpen || viewing != nil }
+        .onChange(of: store.viewing != nil && viewerWidth == 0) { _, covered in CardSweeps.isCovered = showsQuickOpen || covered }
         .onChange(of: actions.quickOpen) { _, _ in
             if showsQuickOpen { showsQuickOpen = false } else { show(actions.typed) }
             actions.typed = ""
@@ -248,7 +270,7 @@ public struct ContentView: View {
         .onChange(of: actions.overview) { _, _ in showsOverview.toggle() }
         .onChange(of: store.currentRiver) { _, _ in
             showsOverview = false
-            store.viewing = nil
+            if viewerWidth == 0 { store.viewing = nil }
             if store.finding.isShown { store.finding.close() }
         }
         .onChange(of: actions.sidebar) { _, _ in

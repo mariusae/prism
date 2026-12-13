@@ -147,6 +147,7 @@ private struct ArticlePages: View {
             ViewerButton(symbol: "highlighter", name: "Highlight into “\(model.viewing.title)” (⌃⌘H)") { model.highlight() }
             ViewerButton(symbol: model.reading ? "doc.plaintext.fill" : "doc.plaintext", name: model.reading ? "Show the Site" : "Show Its Words Alone") { model.toggleReading() }
             ViewerButton(symbol: "safari", name: "Open in the Browser") { NSWorkspace.shared.open(model.source.url) }
+            ViewerBesideButton()
             ViewerButton(symbol: "xmark", name: "Close (Esc)") { model.close() }
         }
         .foregroundStyle(Color.inkSecondary)
