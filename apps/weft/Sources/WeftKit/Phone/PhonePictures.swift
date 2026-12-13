@@ -27,7 +27,18 @@ struct PhonePictures: View {
     }
 
     var body: some View {
-        if pictures.count > 1 || pictures.first.map({ Papers.isPaper($0.address) }) == true { carousel } else if let picture = pictures.first { single(picture) }
+        let files = pictures.filter(\.isFile)
+        if !files.isEmpty {
+            let rest = pictures.filter { !$0.isFile }
+            VStack(alignment: .leading, spacing: 6) {
+                FileLine(store: store, files: files, room: room) { file in
+                    guard let place = self.file(file) else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    PictureViewer.show([place], at: 0)
+                }
+                if !rest.isEmpty { PhonePictures(store: store, pictures: rest, room: room, note: note, title: title) }
+            }
+        } else if pictures.count > 1 || pictures.first.map({ Papers.isPaper($0.address) }) == true { carousel } else if let picture = pictures.first { single(picture) }
     }
 
     private func image(_ picture: EditorPicture) -> UIImage? {

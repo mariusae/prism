@@ -2078,16 +2078,33 @@ public final class NoteTextView: NSTextView {
         return bitmap.representation(using: .png, properties: [:])
     }
 
-    /// The largest file taken into a note: GitHub, where graphs are kept, takes none past 100 MB.
-    private static let largest = 95 << 20
+    /// Whether a file is past what a note takes.
+    private static func isTooLarge(_ url: URL) -> Bool {
+        ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) >= EditorFiles.largest
+    }
 
-    /// Each picture a pasteboard holds: files of pictures — and of PDFs — or a picture itself.
+    /// Whether a pasteboard has a file a note would keep, were it not too large: then nothing is
+    /// written — not its path — and it is said so.
+    private static func refuses(_ board: NSPasteboard) -> Bool {
+        let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        let refused = files.contains { url in
+            guard let type = UTType(filenameExtension: url.pathExtension), isTooLarge(url) else { return false }
+            return type.conforms(to: .image) || type.conforms(to: .pdf) || EditorFiles.isKept(url.pathExtension)
+        }
+        if refused { NSSound.beep() }
+        return refused
+    }
+
+    /// Each picture a pasteboard holds: files of pictures — of PDFs, and
+    /// the other files a note keeps — or a picture itself.
     static func pictures(on board: NSPasteboard) -> [EditorPastedPicture] {
         let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !files.isEmpty {
             return files.compactMap { url in
-                guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) || type.conforms(to: .pdf),
-                      ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) < largest, let data = try? Data(contentsOf: url) else { return nil }
+                let isFile = EditorFiles.isKept(url.pathExtension)
+                guard let type = UTType(filenameExtension: url.pathExtension), isFile || type.conforms(to: .image) || type.conforms(to: .pdf),
+                      !isTooLarge(url), let data = try? Data(contentsOf: url) else { return nil }
+                if isFile { return EditorPastedPicture(data: data, fileExtension: url.pathExtension.lowercased(), name: url.lastPathComponent) }
                 if type.conforms(to: .pdf) { return EditorPastedPicture(data: data, fileExtension: "pdf", name: url.lastPathComponent) }
                 if let kept = keptPictures.first(where: { type.conforms(to: $0.type) }) { return EditorPastedPicture(data: data, fileExtension: kept.fileExtension) }
                 return NSImage(data: data).flatMap(png).map { EditorPastedPicture(data: $0, fileExtension: "png") }
@@ -2116,7 +2133,7 @@ public final class NoteTextView: NSTextView {
     public override func paste(_ sender: Any?) {
         let board = NSPasteboard.general
         if selectedRange().length > 0, let words = board.string(forType: .string), coordinator?.link(to: words) == true { return }
-        if coordinator?.insert(pictures: Self.pasted(from: board)) == true { return }
+        if coordinator?.insert(pictures: Self.pasted(from: board)) == true || Self.refuses(board) { return }
         if isEditable, let words = board.string(forType: .string), coordinator?.paste(words) == true { return }
         super.paste(sender)
     }
@@ -2142,6 +2159,7 @@ public final class NoteTextView: NSTextView {
         if let dropped = drop(rows: sender) { return dropped }
         let at = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
         if coordinator?.insert(pictures: Self.pictures(on: sender.draggingPasteboard), at: at) == true { return true }
+        if Self.refuses(sender.draggingPasteboard) { return false }
         return super.performDragOperation(sender)
     }
 

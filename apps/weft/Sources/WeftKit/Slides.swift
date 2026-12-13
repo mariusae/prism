@@ -37,7 +37,7 @@ enum Papers {
     }()
 
     /// The largest file kept in a graph: GitHub, where graphs are kept, takes none past 100 MB.
-    nonisolated static let largest = 95 << 20
+    nonisolated static let largest = EditorFiles.largest
 
     nonisolated static func isPaper(_ address: String) -> Bool { address.lowercased().hasSuffix(".pdf") }
 

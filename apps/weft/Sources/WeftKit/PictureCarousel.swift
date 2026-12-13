@@ -104,7 +104,7 @@ struct PictureFileMenu: View {
                     NSPasteboard.general.writeObjects([image])
                 }
             }
-            Button("Open in Preview", systemImage: "arrow.up.forward.app") { NSWorkspace.shared.open(file) }
+            Button(picture.isFile ? "Open in Its App" : "Open in Preview", systemImage: "arrow.up.forward.app") { NSWorkspace.shared.open(file) }
             Button("Show in Finder", systemImage: "folder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
         } else if picture.address.hasPrefix("http"), let url = URL(string: picture.address) {
             Button("Open in Browser", systemImage: "safari") { NSWorkspace.shared.open(url) }

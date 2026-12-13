@@ -879,7 +879,7 @@ public final class NoteTextView: UITextView {
 
     /// Paste offered for pictures too: a text view takes only text.
     public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(paste(_:)), isEditable, UIPasteboard.general.hasImages { return true }
+        if action == #selector(paste(_:)), isEditable, Self.holdsFiles(UIPasteboard.general) { return true }
         return super.canPerformAction(action, withSender: sender)
     }
 
@@ -890,9 +890,23 @@ public final class NoteTextView: UITextView {
     public override func paste(_ sender: Any?) {
         let board = UIPasteboard.general
         if selectedRange.length > 0, let words = board.string, coordinator?.link(to: words) == true { return }
-        if board.hasImages || board.contains(pasteboardTypes: [UTType.pdf.identifier]), !board.hasStrings, coordinator?.insert(pictures: Self.pictures(on: board)) == true { return }
+        if Self.holdsFiles(board), !board.hasStrings, coordinator?.insert(pictures: Self.pictures(on: board)) == true { return }
         if isEditable, let words = board.string, coordinator?.paste(words) == true { return }
         super.paste(sender)
+    }
+
+    /// The first of an item's types that is a file a note keeps, and what such a file's name ends in.
+    private static func fileKind(_ types: [String]) -> (type: String, kind: String)? {
+        for type in types {
+            // Words copied come as RTF as well: not a file.
+            if let kind = UTType(type)?.preferredFilenameExtension, kind != "rtf", EditorFiles.isKept(kind) { return (type, kind) }
+        }
+        return nil
+    }
+
+    /// Whether the pasteboard has pictures, a PDF, or another file a note keeps.
+    private static func holdsFiles(_ board: UIPasteboard) -> Bool {
+        board.hasImages || board.contains(pasteboardTypes: [UTType.pdf.identifier]) || board.types.first.map { _ in fileKind(board.types) != nil } == true
     }
 
     /// Each picture on the pasteboard, as its own bytes when they are of
@@ -904,6 +918,10 @@ public final class NoteTextView: UITextView {
             if let data = board.data(forPasteboardType: UTType.pdf.identifier, inItemSet: item)?.first {
                 let name = board.itemProviders.indices.contains(index) ? board.itemProviders[index].suggestedName : nil
                 return EditorPastedPicture(data: data, fileExtension: "pdf", name: name.map { $0.lowercased().hasSuffix(".pdf") ? $0 : $0 + ".pdf" })
+            }
+            if let (type, kind) = board.types(forItemSet: item)?.first.flatMap(fileKind), let data = board.data(forPasteboardType: type, inItemSet: item)?.first, data.count < EditorFiles.largest {
+                let name = (board.itemProviders.indices.contains(index) ? board.itemProviders[index].suggestedName : nil) ?? "file"
+                return EditorPastedPicture(data: data, fileExtension: kind, name: (name as NSString).pathExtension.lowercased() == kind ? name : name + "." + kind)
             }
             // The bytes as they are, not as UIKit hands pictures back.
             for (type, fileExtension) in kept {

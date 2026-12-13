@@ -634,7 +634,9 @@ extension NoteEditorView {
             guard let view, !view.isComposing, !pictures.isEmpty else { return false }
             let paths = parent.savePictures(pictures)
             guard !paths.isEmpty else { return false }
-            var written = paths.map { "![](\($0))" }.joined(separator: " ")
+            // A file says its name, which the one it is kept by is made from; a picture has none to say.
+            let names = pictures.count == paths.count ? pictures.map { EditorFiles.isKept($0.fileExtension) ? $0.name ?? "" : "" } : paths.map { _ in "" }
+            var written = zip(paths, names).map { "![\($1.filter { !"[]\n".contains($0) })](\($0))" }.joined(separator: " ")
             let range = place.map { NSRange(location: $0, length: 0) } ?? view.caret
             // A line of its own: after the words of the caret's line, if it has any.
             if asLine {

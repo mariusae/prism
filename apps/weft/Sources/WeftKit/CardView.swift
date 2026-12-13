@@ -497,6 +497,15 @@ struct CardView: View {
                         // A line that is only a picture is shown as the picture.
                         if block.info == EditorBlock.picture, let pictures = EditorPicture.all(line: block.source), let first = pictures.first {
                             let look = { store.look(at: pictures, in: card.path, title: draft.title) }
+                            let files = pictures.filter(\.isFile)
+                            if !files.isEmpty {
+                                let rest = pictures.filter { !$0.isFile }
+                                return AnyView(VStack(alignment: .leading, spacing: 6) {
+                                    FileLine(store: store, files: files, room: block.room) { store.look(at: [$0], in: card.path, title: draft.title) }
+                                        .modifier(LooksWhenAsked { store.look(at: [files[0]], in: card.path, title: draft.title) })
+                                    if !rest.isEmpty { PictureCarousel(store: store, pictures: rest, room: block.room) { store.look(at: rest, in: card.path, title: draft.title) } }
+                                })
+                            }
                             // One picture can be resized; several on a line, or a PDF's pages, are turned through.
                             if pictures.count == 1, !Papers.isPaper(first.address) {
                                 return AnyView(PictureView(store: store, picture: first, rewrite: block.rewrite, room: block.room, resized: block.resized, look: look))

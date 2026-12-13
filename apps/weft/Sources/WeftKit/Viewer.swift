@@ -21,6 +21,8 @@ struct ViewerPanel: View {
                 } else {
                     ArticlePanel(store: store, viewing: viewing, source: source, steps: steps).id(source)
                 }
+            } else if let file = viewing.pictures.first, file.isFile {
+                FilePanel(store: store, viewing: viewing, file: file)
             } else {
                 PaperPanel(store: store, viewing: viewing, steps: nil)
             }

@@ -78,11 +78,13 @@ extension GraphStore {
     /// where: `assets/pasted-<milliseconds>.<ext>`, with `-2`, `-3`… after
     /// the time when that name is taken. A png, a jpg and a gif keep their
     /// own bytes; any other picture is written again, as a JPEG on the
-    /// phone and a PNG on the Mac. A PDF keeps its bytes and its name.
+    /// phone and a PNG on the Mac. A PDF, or another file, keeps its bytes and its name.
     /// `nil` when it could not be read or kept.
     public func savePicture(data: Data, fileExtension: String, name: String? = nil) -> String? {
         var kind = fileExtension.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         if kind == "pdf" { return try? engine.addAsset(name: name ?? "document.pdf", content: data) }
+        // Another file a note keeps: its bytes, and its name, as they are.
+        if EditorFiles.isKept(kind) { return try? engine.addAsset(name: name ?? "file.\(kind)", content: data) }
         if kind == "jpeg" { kind = "jpg" }
         var bytes = data
         if !["png", "jpg", "gif"].contains(kind) {

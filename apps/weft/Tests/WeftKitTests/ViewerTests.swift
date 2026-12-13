@@ -160,6 +160,31 @@ final class ViewerTests: XCTestCase {
         XCTAssertEqual(keeping("- nothing here\n"), "- nothing here\n")
     }
 
+    func testAFileKeepsItsBytesAndItsNameAndIsLookedAt() throws {
+        let words = try NSAttributedString(string: "Plans").data(from: NSRange(location: 0, length: 5), documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML])
+        let path = try XCTUnwrap(store.savePicture(data: words, fileExtension: "docx", name: "The Plan (2).docx"))
+        XCTAssertEqual(path, "assets/the-plan-2.docx")
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(path)), words)
+        let file = EditorPicture(alt: "The Plan (2).docx", address: path)
+        XCTAssertTrue(file.isFile)
+        XCTAssertEqual(file.fileName, "The Plan (2).docx")
+        XCTAssertFalse(EditorPicture(address: "assets/paper.pdf").isFile)
+        XCTAssertFalse(EditorPicture(address: "https://example.com/a.docx").isFile)
+
+        let viewing = Viewing(pictures: [file], note: "notes/read.md", title: "Read")
+        store.viewing = viewing
+        let model = FileModel(store: store, viewing: viewing, file: file)
+        XCTAssertNotNil(model.view.previewItem)
+        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 700, height: 600), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = model.view
+        XCTAssertTrue(ViewerKeys.shown(in: window) === model)
+        XCTAssertTrue(model.pressed(key("\u{1B}", 53)))
+        XCTAssertNil(store.viewing)
+        model.retire()
+        XCTAssertNil(ViewerKeys.shown(in: window))
+    }
+
     func testAPDFDroppedKeepsItsNameAndItsBytes() throws {
         let file = folder.appendingPathComponent("Good Paper.pdf")
         let bytes = paper(pages: 1)

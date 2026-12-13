@@ -374,6 +374,22 @@ public struct EditorPastedPicture: Hashable, Sendable {
     }
 }
 
+/// The files a note keeps beside pictures and PDFs, as they are and by
+/// their own names: documents, slides, sheets, books, and what is heard or
+/// watched. Written as a picture is, and shown by the app. Not plain text,
+/// nor code: those are words, dropped as the Finder gives them.
+public enum EditorFiles {
+    /// The largest taken into a note: GitHub, where graphs are kept, takes none past 100 MB.
+    public static let largest = 95 << 20
+
+    private static let kinds: Set<String> = [
+        "doc", "docx", "rtf", "odt", "pages", "ppt", "pptx", "odp", "key", "xls", "xlsx", "ods", "numbers", "epub",
+        "mp3", "m4a", "wav", "aif", "aiff", "aac", "flac", "mp4", "m4v", "mov",
+    ]
+
+    public static func isKept(_ fileExtension: String) -> Bool { kinds.contains(fileExtension.lowercased()) }
+}
+
 /// What a link in a note leads to: what the editor hands its app to follow.
 public enum EditorLink: Hashable {
     case page(String)
