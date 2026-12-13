@@ -42,7 +42,7 @@ try createBareRepository(path: remote, branch: "main")
 // --- A note open in an editor: the note is the engine's, the view only shows it
 
 let open = NoteEditor.open(source: "# Atlas\n\n- one\n- two\n")
-expect(open.text() == "one\ntwo" && open.title() == "Atlas", "an outline shows a row a block, and only its words")
+expect(open.text() == "one\ntwo" && open.heading() == "Atlas", "an outline shows a row a block, and only its words")
 _ = open.replace(start: 3, end: 3, replacement: "!")
 let indented = open.perform(selectionStart: 6, selectionEnd: 6, command: .indent)
 expect(indented != nil && open.markdown() == "# Atlas\n\n- one!\n  - two\n", "typing and Tab change the note's tree")
