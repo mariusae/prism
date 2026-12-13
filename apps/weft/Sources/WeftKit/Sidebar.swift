@@ -236,7 +236,7 @@ struct Sidebar: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.inkSecondary)
-                .help(store.syncNote ?? "Sync Now")
+                .help(store.isSyncing ? "Syncing…" : (store.syncNote.map { "\($0) — Sync Now (⌘R)" } ?? "Sync Now (⌘R)"))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)

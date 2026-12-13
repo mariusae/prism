@@ -64,7 +64,9 @@ struct LinkedExcerpts: View {
             }
         }
         .padding(.top, 6)
+        #if os(iOS)
         .padding(.leading, 2)
+        #endif
     }
 }
 

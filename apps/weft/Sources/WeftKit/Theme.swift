@@ -75,7 +75,8 @@ public enum Measures {
     #if os(macOS)
     public static let cardRadius: CGFloat = 10
     /// Margin and gutter: a card's words start at their sum.
-    public static let margin: CGFloat = 24, gutter: CGFloat = 24
+    /// Wide enough that a ring or an icon hung in the margin stands clear of the card's edge.
+    public static let margin: CGFloat = 32, gutter: CGFloat = 24
     public static let cardTrailing: CGFloat = 20
     public static let cardGap: CGFloat = 12, foldedGap: CGFloat = 6
     /// The river's sides: room for the ticks at its right edge — widened

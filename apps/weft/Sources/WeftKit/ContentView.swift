@@ -182,6 +182,8 @@ public struct ContentView: View {
                         .help("Home (⇧⌘H)")
                     }
                     ToolbarItem(placement: .principal) { RiverTitle(store: store, room: min(max(detailWidth - 420, 220), 860), saves: actions.saveRiver) }
+                        // A title, not a button among the bar's: on the page's paper, with no glass of its own.
+                        .sharedBackgroundVisibility(.hidden)
                     ToolbarItemGroup(placement: .primaryAction) {
                         if !store.conflicted.isEmpty {
                             Button {
@@ -190,13 +192,16 @@ public struct ContentView: View {
                             .tint(.orange)
                         }
                         // Turning while a sync is under way; pressed, it syncs now.
-                        Syncing(store: store) { syncing in
-                            Button { store.syncNow() } label: {
-                                Label(syncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
-                                    .symbolEffect(.rotate, options: .repeat(.continuous), isActive: syncing)
-                                    .foregroundStyle(syncing ? Color.inkAccent : Color.inkSecondary)
+                        // At the sidebar's foot, beside the relay's dot, while the sidebar is shown.
+                        if sidebarHidden {
+                            Syncing(store: store) { syncing in
+                                Button { store.syncNow() } label: {
+                                    Label(syncing ? "Syncing…" : "Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                                        .symbolEffect(.rotate, options: .repeat(.continuous), isActive: syncing)
+                                        .foregroundStyle(syncing ? Color.inkAccent : Color.inkSecondary)
+                                }
+                                .help(syncing ? "Syncing…" : (store.syncNote.map { "\($0) — Sync Now (⌘R)" } ?? "Sync Now (⌘R)"))
                             }
-                            .help(syncing ? "Syncing…" : (store.syncNote.map { "\($0) — Sync Now (⌘R)" } ?? "Sync Now (⌘R)"))
                         }
                         // A month of days, to go to any of them, or to a week; with ⌘ held, straight to today.
                         Button {
@@ -289,6 +294,8 @@ struct RiverTitle: View {
                         .foregroundStyle(river.name == nil ? Color.inkSecondary : Color.inkText)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    // It opens: its name, icon and colour.
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.inkSecondary)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 28)

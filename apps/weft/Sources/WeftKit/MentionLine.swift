@@ -37,6 +37,28 @@ struct MentionLine: View {
         #endif
     }()
 
+    // On the Mac its names are links, and look it: blue, as a link in a note
+    // is; and the arrow stands where the rows' bullets do, the words where
+    // theirs start. On the phone the line is as narrow as it is, and quiet.
+    #if os(macOS)
+    @MainActor private static var arrowRoom: CGFloat { Ink.editorTheme.step }
+    private static let nameInk = Color.inkAccent, labelInk = Color.inkSecondary
+    /// How long a name may be, so that one note's first words do not take the line.
+    private static let longest = 40
+    #else
+    private static let arrowRoom: CGFloat = size + 4
+    private static let nameInk = Color.inkSecondary, labelInk = Color.inkFaint
+    private static let longest = Int.max
+    #endif
+
+    /// A name as the line says it: whole, or cut at a word.
+    static func short(_ title: String, to longest: Int = Self.longest) -> String {
+        guard title.count > longest else { return title }
+        let cut = title.prefix(longest)
+        let words = cut.lastIndex(of: " ").map { cut[..<$0] } ?? cut
+        return words.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:–—-")) + "…"
+    }
+
     /// How wide words are in the line's face: the set's label face — what is said about a note.
     @MainActor private static func measure(_ words: String) -> CGFloat {
         let font = TextSettings.face.font(.label, size: size)
@@ -45,10 +67,10 @@ struct MentionLine: View {
 
     /// How many names fit the line whole, with room left for "and N more".
     private func fitting() -> Int {
-        var used = Self.measure(label + " ") + 14
+        var used = Self.measure(label + " ") + (unfolded == nil ? 0 : Self.arrowRoom)
         for (index, title) in titles.enumerated() {
             let left = titles.count - index - 1
-            let next = used + Self.measure(title + (left > 0 ? ", " : "")) + (icon(index) == nil ? 0 : Self.size + 3)
+            let next = used + Self.measure(Self.short(title) + (left > 0 ? ", " : "")) + (icon(index) == nil ? 0 : Self.size + 3)
             let more = left > 0 ? Self.measure(" and \(left) more") : 0
             if next + more > width { return max(index, 1) }
             used = next
@@ -67,7 +89,7 @@ struct MentionLine: View {
                         .font(.system(size: Self.size * 0.7, weight: .bold))
                         .rotationEffect(.degrees(unfolded ? 90 : 0))
                         .foregroundStyle(Color.inkFaint)
-                        .frame(width: Self.size + 4, height: Self.size + 6)
+                        .frame(width: Self.arrowRoom, height: Self.size + 6)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -75,7 +97,7 @@ struct MentionLine: View {
                 .help(unfolded ? "Hide Where It Is Linked From" : "Show Where It Is Linked From")
                 #endif
             }
-            Button { openAll() } label: { Text(label + " ").foregroundStyle(Color.inkFaint) }
+            Button { openAll() } label: { Text(label + " ").foregroundStyle(Self.labelInk) }
                 .buttonStyle(.plain)
                 .help("Every Mention, as a River")
             if unfolded == true {
@@ -85,7 +107,7 @@ struct MentionLine: View {
                 let name = Button { open(index) } label: {
                     HStack(spacing: 3) {
                         if let icon = icon(index) { Image(systemName: icon).font(.system(size: Self.size * 0.85)).foregroundStyle(Color.inkFaint) }
-                        Text(title).foregroundStyle(Color.inkSecondary).lineLimit(1)
+                        Text(Self.short(title)).foregroundStyle(Self.nameInk).lineLimit(1)
                     }
                 }
                     .buttonStyle(.plain)
@@ -116,7 +138,7 @@ struct MentionLine: View {
                         Button(title) { open(index) }
                     }
                 } label: {
-                    Text("and \(titles.count - shown) more").foregroundStyle(Color.inkSecondary).underline(color: Color.inkRule)
+                    Text("and \(titles.count - shown) more").foregroundStyle(Self.nameInk).underline(color: Color.inkRule)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
