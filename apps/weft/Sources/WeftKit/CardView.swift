@@ -496,12 +496,12 @@ struct CardView: View {
                     blockView: { block in
                         // A line that is only a picture is shown as the picture.
                         if block.info == EditorBlock.picture, let pictures = EditorPicture.all(line: block.source), let first = pictures.first {
-                            // One picture can be resized; several on a line stand side by side.
-                            if pictures.count == 1 { return AnyView(PictureView(store: store, picture: first, rewrite: block.rewrite, room: block.room, resized: block.resized)) }
-                            let each = max((block.room - CGFloat(pictures.count - 1) * 8) / CGFloat(pictures.count), 60)
-                            return AnyView(HStack(alignment: .top, spacing: 8) {
-                                ForEach(Array(pictures.enumerated()), id: \.offset) { _, picture in PictureView(store: store, picture: picture, rewrite: nil, room: each) }
-                            })
+                            let look = { store.look(at: pictures, in: card.path, title: draft.title) }
+                            // One picture can be resized; several on a line, or a PDF's pages, are turned through.
+                            if pictures.count == 1, !Papers.isPaper(first.address) {
+                                return AnyView(PictureView(store: store, picture: first, rewrite: block.rewrite, room: block.room, resized: block.resized, look: look))
+                            }
+                            return AnyView(PictureCarousel(store: store, pictures: pictures, room: block.room, look: look))
                         }
                         // A link alone on its row, shown as its card.
                         if block.info == EditorBlock.card {
@@ -529,7 +529,7 @@ struct CardView: View {
                         store.rememberRiversSoon()
                     },
                     onMoveRows: { markdown, moved in store.movingRows = GraphStore.MovingRows(markdown: markdown, from: card.path, moved: moved) },
-                    savePictures: { pictures in pictures.compactMap { store.savePicture(data: $0.data, fileExtension: $0.fileExtension) } },
+                    savePictures: { pictures in pictures.compactMap { store.savePicture(data: $0.data, fileExtension: $0.fileExtension, name: $0.name) } },
                     onZoom: { name, apart in zoom(name, apart: apart) },
                     onZoomOut: isFocus ? { widen(shown) } : nil,
                     marks: store.finding.marks(of: card.id) ?? marks(in: shown, isFocus: isFocus), markAt: store.finding.at(card.id),
@@ -698,9 +698,10 @@ struct CardView: View {
     /// Whether the note has something to read: a page it keeps or links to, a PDF.
     private var canRead: Bool { draft.exists && ReaderSource.any(in: draft.markdown, root: store.root) }
 
-    /// Read: on the Mac, the note's first page or PDF in the app that shows it.
+    /// Read: on the Mac, the note's first page or PDF — a PDF here, a page in the browser.
     private func read() {
         guard let source = ReaderSource.all(in: draft.markdown, root: store.root).first else { return }
+        if source.isPDF { return store.look(at: [EditorPicture(address: source.address)], in: card.path, title: draft.title) }
         NSWorkspace.shared.open(source.url)
     }
 
@@ -769,6 +770,10 @@ struct CardView: View {
         case .web(let address):
             guard let url = URL(string: address) else { return }
             #if os(macOS)
+            // A PDF is read here; ⌘-clicked, where the web is.
+            if !NSEvent.modifierFlags.contains(.command), ReaderSource.source(address, root: store.root)?.isPDF == true {
+                return store.look(at: [EditorPicture(address: address)], in: card.path, title: draft.title)
+            }
             NSWorkspace.shared.open(url)
             #else
             UIApplication.shared.open(url)

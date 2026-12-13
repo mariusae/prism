@@ -391,6 +391,8 @@ enum RiverKeys {
                 default: return event
                 }
             }
+            // Over what is looked at, its own scrolling.
+            if store.viewing != nil { return event }
             // Over a card, the card's own (`CardSwipe`); anywhere else, back and forward.
             switch CardSweeps.hear(event) {
             case .taken: return nil
@@ -416,6 +418,8 @@ enum RiverKeys {
 
     private static func handle(_ event: NSEvent) -> Bool {
         guard let store, let actions, let window = event.window, window.isKeyWindow, window.attachedSheet == nil else { return false }
+        // Pictures or a PDF looked at, over the river: the keys are theirs.
+        if store.viewing != nil, let viewer = ViewerModel.shown(in: window) { return viewer.pressed(event) }
         // ⌘W closes the note in hand — the one being written in, else the
         // one chosen — whatever has the keys: heard here, ahead of the
         // window's own Close, which would take the window with it.

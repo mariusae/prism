@@ -1334,6 +1334,9 @@ public final class GraphStore {
 
     public var queryAsk: QueryAsk?
 
+    /// The pictures, or the PDF, looked at over the river.
+    var viewing: Viewing?
+
     // MARK: - Done, and undone
 
     /// What was just done that can be undone: said, a moment, at the

@@ -893,6 +893,11 @@ public final class NoteTextView: NSTextView {
         if flags == [.shift], event.keyCode == 36 || event.keyCode == 76, !outlineLines.isEmpty, !hasMarkedText() {
             return insertLineBreak(nil)
         }
+        // Space, with a picture's or a card's row chosen: it is looked at.
+        if event.keyCode == 49, flags.isEmpty, let chosen = rowsChosen, chosen.anchor == chosen.head, standIns.contains(chosen.head) {
+            if !event.isARepeat { coordinator?.blockChoice.asked += 1 }
+            return
+        }
         if event.keyCode == 49, flags == [.control, .option] {
             if !event.isARepeat, !holdsToTalk {
                 holdsToTalk = true
@@ -2073,12 +2078,17 @@ public final class NoteTextView: NSTextView {
         return bitmap.representation(using: .png, properties: [:])
     }
 
-    /// Each picture a pasteboard holds: files of pictures, or a picture itself.
-    private static func pictures(on board: NSPasteboard) -> [EditorPastedPicture] {
+    /// The largest file taken into a note: GitHub, where graphs are kept, takes none past 100 MB.
+    private static let largest = 95 << 20
+
+    /// Each picture a pasteboard holds: files of pictures — and of PDFs — or a picture itself.
+    static func pictures(on board: NSPasteboard) -> [EditorPastedPicture] {
         let files = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
         if !files.isEmpty {
             return files.compactMap { url in
-                guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image), let data = try? Data(contentsOf: url) else { return nil }
+                guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) || type.conforms(to: .pdf),
+                      ((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) < largest, let data = try? Data(contentsOf: url) else { return nil }
+                if type.conforms(to: .pdf) { return EditorPastedPicture(data: data, fileExtension: "pdf", name: url.lastPathComponent) }
                 if let kept = keptPictures.first(where: { type.conforms(to: $0.type) }) { return EditorPastedPicture(data: data, fileExtension: kept.fileExtension) }
                 return NSImage(data: data).flatMap(png).map { EditorPastedPicture(data: $0, fileExtension: "png") }
             }

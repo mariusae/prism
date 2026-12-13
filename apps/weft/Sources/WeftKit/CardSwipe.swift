@@ -309,7 +309,9 @@ enum CardSweeps {
         if phase == .began {
             dropsMomentum = false
             held = []
-            target = isCovered ? nil : catchers.allObjects.first { $0.isUnder(point, in: window) }
+            // What is in a card — a carousel — ahead of the card.
+            let under = isCovered ? [] : catchers.allObjects.filter { $0.isUnder(point, in: window) }
+            target = under.first(where: \.isInner) ?? under.first
             sweep = target == nil ? nil : Sweep()
             if last !== target { closeLast() }
         }
@@ -360,12 +362,15 @@ enum CardSweeps {
 /// Lies behind a card, where it stands: how a sweep finds it.
 struct SweepCatcher: NSViewRepresentable {
     var enabled: Bool
+    /// Within a card, and swept ahead of it: a carousel.
+    var isInner = false
     var changed: (CGFloat, CGFloat) -> Void
     var ended: (CGFloat) -> Void
     var close: () -> Void
 
     final class Catcher: NSView {
         var enabled = true
+        var isInner = false
         var changed: (CGFloat, CGFloat) -> Void = { _, _ in }
         var ended: (CGFloat) -> Void = { _ in }
         var close: () -> Void = {}
@@ -392,6 +397,7 @@ struct SweepCatcher: NSViewRepresentable {
 
     func updateNSView(_ view: Catcher, context: Context) {
         view.enabled = enabled
+        view.isInner = isInner
         view.changed = changed
         view.ended = ended
         view.close = close

@@ -7,50 +7,22 @@ import UniformTypeIdentifiers
 
 /// The pictures a line of a note is: one, as wide as it was given, or as
 /// it is, or as there is room for, and no taller than `maxHeight`; or
-/// several written side by side, shown one at a time — a carousel, turned
+/// several written side by side, or a PDF's pages, shown one at a time — a carousel, turned
 /// by a tap at either edge or a swipe, a dot for each under it. Tapped, a
 /// picture is looked at over the app; held, it can be copied or shared.
 struct PhonePictures: View {
     let store: GraphStore
     let pictures: [EditorPicture]
     var room: CGFloat
-    @State private var index: Int
-
-    static let maxHeight: CGFloat = 420
-    /// Under a carousel's pictures: a dot for each.
-    static let dotsRoom: CGFloat = 20
 
     init(store: GraphStore, pictures: [EditorPicture], room: CGFloat) {
         self.store = store
         self.pictures = pictures
         self.room = room
-        _index = State(initialValue: PhoneCarousel.index(for: pictures))
     }
 
     var body: some View {
-        if pictures.count > 1 { carousel } else if let picture = pictures.first { single(picture) }
-    }
-
-    /// A picture's size where there is so much room across: no wider than
-    /// the room, no taller than `maxHeight`, its shape kept.
-    static func fitted(_ natural: CGSize, width: CGFloat) -> CGSize {
-        guard natural.width > 0, natural.height > 0 else { return .zero }
-        var width = width
-        var height = width * natural.height / natural.width
-        if height > maxHeight {
-            height = maxHeight
-            width = height * natural.width / natural.height
-        }
-        return CGSize(width: floor(width), height: floor(height))
-    }
-
-    /// A carousel's size: as wide as there is room — or as its first
-    /// picture was given to be — and as tall as the tallest of its
-    /// pictures there, its dots under them.
-    static func carouselSize(_ naturals: [CGSize], width: CGFloat?, room: CGFloat) -> CGSize {
-        let width = min(width ?? room, max(room, 40))
-        let height = naturals.map { fitted($0, width: width).height }.max() ?? 0
-        return CGSize(width: floor(width), height: floor(height) + dotsRoom)
+        if pictures.count > 1 || pictures.first.map({ Papers.isPaper($0.address) }) == true { carousel } else if let picture = pictures.first { single(picture) }
     }
 
     private func image(_ picture: EditorPicture) -> UIImage? {
@@ -78,13 +50,13 @@ struct PhonePictures: View {
 
     @ViewBuilder private func single(_ picture: EditorPicture) -> some View {
         if let image = image(picture) {
-            let size = Self.fitted(image.size, width: min(picture.width ?? image.size.width, max(room, 40)))
+            let size = Carousels.fitted(image.size, width: min(picture.width ?? image.size.width, max(room, 40)))
             framed(Image(uiImage: image).resizable().frame(width: size.width, height: size.height))
                 .contentShape(Rectangle())
-                .onTapGesture { look(at: 0) }
+                .onTapGesture { look(at: picture) }
                 .contextMenu { held(picture) }
         } else if isRemote(picture), let url = URL(string: picture.address) {
-            let size = Self.fitted(natural(picture), width: min(picture.width ?? 320, max(room, 40)))
+            let size = Carousels.fitted(natural(picture), width: min(picture.width ?? 320, max(room, 40)))
             framed(AsyncImage(url: url) { image in image.resizable().aspectRatio(contentMode: .fit) } placeholder: { Color.inkHover }
                 .frame(width: size.width, height: size.height))
         } else {
@@ -102,81 +74,61 @@ struct PhonePictures: View {
     // MARK: Several
 
     private var carousel: some View {
-        let size = Self.carouselSize(pictures.map(natural), width: pictures.first?.width, room: room)
-        let shown = min(max(index, 0), pictures.count - 1)
-        let picture = pictures[shown]
+        let slides = Slide.all(pictures, in: store)
+        // A long PDF's pages are of one size, but for a few: the first say how large it stands.
+        let size = Carousels.size(slides.prefix(24).map { $0.natural(in: store) }, width: pictures.first?.width, room: room, dots: slides.count > 1)
+        let frame = CGSize(width: size.width, height: size.height - (slides.count > 1 ? Carousels.dotsRoom : 0))
+        let shown = Carousels.shared.index(for: pictures, of: slides.count)
+        let picture = slides[shown].picture
         return VStack(spacing: 0) {
             ZStack {
                 // A quiet ground, which the picture is fitted and centred over.
                 Color.inkHover
-                Group {
-                    if let image = image(picture) {
-                        Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
-                    } else if isRemote(picture), let url = URL(string: picture.address) {
-                        AsyncImage(url: url) { image in image.resizable().aspectRatio(contentMode: .fit) } placeholder: { Color.clear }
-                    } else {
-                        Label(picture.address, systemImage: "photo").font(.caption).foregroundStyle(Color.inkSecondary).lineLimit(1).padding(8)
-                    }
-                }
-                .id(shown)
-                .transition(.opacity)
+                SlideImage(store: store, slide: slides[shown], size: frame).id(slides[shown]).transition(.opacity)
             }
-            .frame(width: size.width, height: size.height - Self.dotsRoom)
+            .frame(width: frame.width, height: frame.height)
             // Which, of how many, at the top right.
-            .overlay(alignment: .topTrailing) {
-                Text("\(shown + 1)/\(pictures.count)")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(.black.opacity(0.45)))
-                    .padding(10)
-            }
+            .overlay(alignment: .topTrailing) { if slides.count > 1 { SlideCount(count: slides.count, shown: shown) } }
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.inkRule, lineWidth: 1))
             .contentShape(Rectangle())
             // Its edges turn it; anywhere else, its pictures are looked at.
             .gesture(SpatialTapGesture().onEnded { tap in
-                let edge = size.width * 0.3
-                if tap.location.x < edge { turn(-1) } else if tap.location.x > size.width - edge { turn(1) } else { look(at: shown) }
+                let edge = slides.count > 1 ? size.width * 0.3 : 0
+                if tap.location.x < edge { turn(-1, from: shown, of: slides.count) }
+                else if tap.location.x > size.width - edge { turn(1, from: shown, of: slides.count) }
+                else { look(at: picture) }
             })
-            .gesture(CarouselSwipe { turn($0) })
+            .gesture(CarouselSwipe { turn($0, from: shown, of: slides.count) })
             .contextMenu { held(picture) }
-            // The dots, under it.
-            HStack(spacing: 6) {
-                ForEach(pictures.indices, id: \.self) { one in
-                    Circle().fill(one == shown ? Color.inkText : Color.inkFaint).frame(width: 6, height: 6)
-                }
-            }
-            .frame(width: size.width, height: Self.dotsRoom)
+            if slides.count > 1 { SlideMarks(count: slides.count, shown: shown).frame(width: size.width, height: Carousels.dotsRoom) }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Picture \(shown + 1) of \(pictures.count)")
-        .accessibilityAdjustableAction { direction in turn(direction == .increment ? 1 : -1) }
+        .accessibilityLabel("\(slides[shown].page == nil ? "Picture" : "Page") \(shown + 1) of \(slides.count)")
+        .accessibilityAdjustableAction { direction in turn(direction == .increment ? 1 : -1, from: shown, of: slides.count) }
     }
 
     /// To the picture so many after the one shown — before, for fewer than
     /// none — faded across. At either end, it goes no further, and says so.
-    private func turn(_ step: Int) {
-        let next = min(max(index + step, 0), pictures.count - 1)
-        guard next != index else {
+    private func turn(_ step: Int, from shown: Int, of count: Int) {
+        let next = min(max(shown + step, 0), count - 1)
+        guard next != shown else {
             UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.5)
             return
         }
-        withAnimation(.easeInOut(duration: 0.2)) { index = next }
-        PhoneCarousel.set(next, for: pictures)
+        withAnimation(.easeInOut(duration: 0.2)) { Carousels.shared.set(next, for: pictures) }
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
     // MARK: Looked at, copied, shared
 
     /// The pictures over the app, in Quick Look, from one of them: to zoom into and share.
-    private func look(at shown: Int) {
-        let kept = pictures.enumerated().compactMap { index, picture in file(picture).map { (index, $0) } }
+    private func look(at picture: EditorPicture) {
+        let kept = pictures.filter { file($0) != nil }
         guard !kept.isEmpty else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        PictureViewer.show(kept.map(\.1), at: kept.firstIndex { $0.0 == shown } ?? 0)
+        PictureViewer.show(kept.compactMap(file), at: kept.firstIndex(of: picture) ?? 0)
     }
 
     @ViewBuilder private func held(_ picture: EditorPicture) -> some View {
@@ -188,25 +140,6 @@ struct PhonePictures: View {
             }
             Button("Share\u{2026}", systemImage: "square.and.arrow.up") { PictureViewer.share(file) }
         }
-    }
-}
-
-/// Which picture each carousel shows, by its first picture's address: kept
-/// as how this phone shows the notes.
-@MainActor
-enum PhoneCarousel {
-    private static let key = "Carousels"
-    private static var shown = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
-
-    static func index(for pictures: [EditorPicture]) -> Int {
-        guard let first = pictures.first else { return 0 }
-        return min(max(shown[first.address] ?? 0, 0), pictures.count - 1)
-    }
-
-    static func set(_ index: Int, for pictures: [EditorPicture]) {
-        guard let first = pictures.first else { return }
-        shown[first.address] = min(max(index, 0), pictures.count - 1)
-        UserDefaults.standard.set(shown, forKey: key)
     }
 }
 

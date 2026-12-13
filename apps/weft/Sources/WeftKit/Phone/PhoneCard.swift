@@ -505,7 +505,7 @@ struct PhoneCard: View {
                         store.rememberRiversSoon()
                     },
                     onMoveRows: { markdown, moved in store.movingRows = GraphStore.MovingRows(markdown: markdown, from: card.path, moved: moved) },
-                    savePictures: { pictures in pictures.compactMap { store.savePicture(data: $0.data, fileExtension: $0.fileExtension) } },
+                    savePictures: { pictures in pictures.compactMap { store.savePicture(data: $0.data, fileExtension: $0.fileExtension, name: $0.name) } },
                 onZoom: { name, apart in zoom(name, apart: apart) },
                 onZoomOut: isFocus ? { widen(shown) } : nil,
                 marks: river.shownRow?.card == card.id ? [river.shownRow!.range] : marks(in: shown, isFocus: isFocus),

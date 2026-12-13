@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import PDFKit
 import Prism
 import PrismEditor
 import PrismEmblem
@@ -188,6 +189,20 @@ enum Snapshot {
                 if let id = store.river.selected ?? store.river.cards.first?.id { store.movingCards = .init(ids: [id], river: store.river) }
             }
         }
+        // WEFT_VIEW=Title: what that card's first line of pictures shows, looked at; WEFT_VIEW_FIND="words", found in it.
+        if let title = environment["WEFT_VIEW"], let card = store.river.cards.first(where: { $0.title == title }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                let lines = (store.text(of: card.path) ?? "").components(separatedBy: "\n")
+                guard let pictures = lines.lazy.compactMap({ EditorPicture.all(line: $0.replacingOccurrences(of: "- ", with: "")) }).first else { return }
+                store.look(at: pictures, in: card.path, title: title)
+                guard let words = environment["WEFT_VIEW_FIND"] else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    let viewer = self.window.flatMap(ViewerModel.shown(in:))
+                    viewer?.isFinding = true
+                    viewer?.typed = words
+                }
+            }
+        }
         // WEFT_MENTIONS=Ada: a river of every page speaking of that one.
         if let page = environment["WEFT_MENTIONS"], let found = store.resolve(page), found.exists { DispatchQueue.main.async { store.openMentions(of: found.path) } }
         // WEFT_FIND="words": the find bar, looking for them; WEFT_FIND_STEPS=2, gone on so many times.
@@ -338,10 +353,12 @@ enum Snapshot {
                     }
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (environment["WEFT_SWITCH"] != nil ? 1.6 : 0.8)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (environment["WEFT_VIEW"] != nil ? 3 : environment["WEFT_SWITCH"] != nil ? 1.6 : 0.8)) {
                 guard let view = window.contentView?.superview ?? window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
                 window.layoutIfNeeded()
                 view.cacheDisplay(in: view.bounds, to: bitmap)
+                // PDFKit draws a page's words apart, and only on a screen that is on: here, they are drawn where it has the page.
+                if let pages = ViewerModel.shown(in: window)?.view { draw(pages, in: view, on: bitmap) }
                 do {
                     try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
                 } catch {
@@ -351,6 +368,24 @@ enum Snapshot {
                 exit(0)
             }
         }
+    }
+
+    private static func draw(_ pages: PDFView, in view: NSView, on bitmap: NSBitmapImageRep) {
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { return }
+        context.clip(to: upright(pages.convert(pages.bounds, to: view), in: view))
+        for page in pages.visiblePages {
+            let box = page.bounds(for: .cropBox), place = upright(pages.convert(pages.convert(box, from: page), to: view), in: view)
+            context.saveGState()
+            context.translateBy(x: place.minX, y: place.minY)
+            context.scaleBy(x: place.width / box.width, y: place.height / box.height)
+            page.draw(with: .cropBox, to: context)
+            context.restoreGState()
+        }
+    }
+
+    /// A place in a view, counted up from its foot.
+    private static func upright(_ rect: CGRect, in view: NSView) -> CGRect {
+        view.isFlipped ? CGRect(x: rect.minX, y: view.bounds.height - rect.maxY, width: rect.width, height: rect.height) : rect
     }
 }
 #endif

@@ -114,6 +114,8 @@ public struct ContentView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.16), value: showsOverview)
+                // Pictures, or a PDF, looked at: over the river, which stays as it was under them.
+                .overlay { if let viewing = store.viewing { ViewerPanel(store: store, viewing: viewing).id(viewing.id).transition(.opacity) } }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { detailWidth = $0 }
                 .overlay(alignment: .top) {
                     if showsQuickOpen {
@@ -232,7 +234,12 @@ public struct ContentView: View {
 
         .foregroundStyle(Color.inkText)
         .tint(Color.inkAccent)
-        .onChange(of: showsQuickOpen) { _, shown in CardSweeps.isCovered = shown }
+        .onChange(of: showsQuickOpen) { _, shown in
+            CardSweeps.isCovered = shown || store.viewing != nil
+            // Somewhere else is gone to: what was looked at is done with.
+            if shown { store.viewing = nil }
+        }
+        .onChange(of: store.viewing) { _, viewing in CardSweeps.isCovered = showsQuickOpen || viewing != nil }
         .onChange(of: actions.quickOpen) { _, _ in
             if showsQuickOpen { showsQuickOpen = false } else { show(actions.typed) }
             actions.typed = ""
@@ -241,6 +248,7 @@ public struct ContentView: View {
         .onChange(of: actions.overview) { _, _ in showsOverview.toggle() }
         .onChange(of: store.currentRiver) { _, _ in
             showsOverview = false
+            store.viewing = nil
             if store.finding.isShown { store.finding.close() }
         }
         .onChange(of: actions.sidebar) { _, _ in

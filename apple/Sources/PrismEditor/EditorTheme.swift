@@ -360,14 +360,17 @@ public typealias EditorFoldedRow = RiverFoldedRow
 
 /// A picture pasted or dropped into a note, for the app to keep: its
 /// bytes, and the extension of the file they should be kept in — `png`,
-/// `jpg`, `gif`.
+/// `jpg`, `gif`. Or a PDF, `pdf`, which is written into a note the same
+/// way, with the name its file had.
 public struct EditorPastedPicture: Hashable, Sendable {
     public var data: Data
     public var fileExtension: String
+    public var name: String?
 
-    public init(data: Data, fileExtension: String) {
+    public init(data: Data, fileExtension: String, name: String? = nil) {
         self.data = data
         self.fileExtension = fileExtension
+        self.name = name
     }
 }
 
@@ -387,6 +390,9 @@ public extension EnvironmentValues {
     /// where the editor chooses such rows by a click (the Mac). `nil`
     /// elsewhere, where a click on it is its own.
     @Entry var chooseEditorBlock: (() -> Void)? = nil
+    /// Goes up each time Space is pressed with a block's row chosen: to
+    /// look at it, as in the Finder. The block whose row is chosen answers.
+    @Entry var editorBlockAsked = 0
 }
 
 /// A part of a note an app may draw something in place of: a fenced

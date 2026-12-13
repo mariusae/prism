@@ -78,9 +78,11 @@ extension GraphStore {
     /// where: `assets/pasted-<milliseconds>.<ext>`, with `-2`, `-3`… after
     /// the time when that name is taken. A png, a jpg and a gif keep their
     /// own bytes; any other picture is written again, as a JPEG on the
-    /// phone and a PNG on the Mac. `nil` when it could not be read or kept.
-    public func savePicture(data: Data, fileExtension: String) -> String? {
+    /// phone and a PNG on the Mac. A PDF keeps its bytes and its name.
+    /// `nil` when it could not be read or kept.
+    public func savePicture(data: Data, fileExtension: String, name: String? = nil) -> String? {
         var kind = fileExtension.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if kind == "pdf" { return try? engine.addAsset(name: name ?? "document.pdf", content: data) }
         if kind == "jpeg" { kind = "jpg" }
         var bytes = data
         if !["png", "jpg", "gif"].contains(kind) {
@@ -175,6 +177,8 @@ struct PictureView: View {
     var room: CGFloat = 600
     /// Tells the editor its size changed, so the note is laid out around it again.
     var resized: (() -> Void)?
+    /// Looks at it larger.
+    var look: () -> Void = {}
     /// The width it is being dragged to.
     @State private var dragged: CGFloat?
     @State private var isHovered = false
@@ -231,7 +235,7 @@ struct PictureView: View {
             // Clicked, its row is chosen; clicked twice, it is opened.
             .contentShape(Rectangle())
             .onTapGesture { choose?() }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { open() })
+            .simultaneousGesture(TapGesture(count: 2).onEnded { look() })
             // Taken out of the note, to wherever takes a picture: its file — or, on the web, its address.
             .onDrag {
                 if isRemote, let url = URL(string: picture.address) { return NSItemProvider(object: url as NSURL) }
@@ -268,33 +272,14 @@ struct PictureView: View {
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .onHover { isHovered = $0 }
+        .modifier(LooksWhenAsked(look: look))
         .contextMenu {
-            if let local {
-                Button("Copy Image", systemImage: "doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.writeObjects([local])
-                }
-            } else if isRemote {
-                Button("Copy Image Address", systemImage: "link") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(picture.address, forType: .string)
-                }
-            }
+            Button("Open", systemImage: "arrow.up.left.and.arrow.down.right", action: look)
+            PictureFileMenu(store: store, picture: picture)
             if rewrite != nil, picture.width != nil {
                 Button("Actual Size") { rewrite?(EditorPicture(alt: picture.alt, address: picture.address).line) }
             }
-            if !isRemote {
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([store.root.appendingPathComponent(picture.address.removingPercentEncoding ?? picture.address)])
-                }
-            }
         }
-    }
-
-    /// Opened where pictures are looked at: its file — or, on the web, its address.
-    private func open() {
-        if isRemote, let url = URL(string: picture.address) { NSWorkspace.shared.open(url); return }
-        NSWorkspace.shared.open(store.root.appendingPathComponent(picture.address.removingPercentEncoding ?? picture.address))
     }
 
     /// A part of it that resizes it when dragged: the note is laid out

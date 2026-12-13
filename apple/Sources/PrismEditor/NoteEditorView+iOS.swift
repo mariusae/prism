@@ -890,17 +890,21 @@ public final class NoteTextView: UITextView {
     public override func paste(_ sender: Any?) {
         let board = UIPasteboard.general
         if selectedRange.length > 0, let words = board.string, coordinator?.link(to: words) == true { return }
-        if board.hasImages, !board.hasStrings, coordinator?.insert(pictures: Self.pictures(on: board)) == true { return }
+        if board.hasImages || board.contains(pasteboardTypes: [UTType.pdf.identifier]), !board.hasStrings, coordinator?.insert(pictures: Self.pictures(on: board)) == true { return }
         if isEditable, let words = board.string, coordinator?.paste(words) == true { return }
         super.paste(sender)
     }
 
     /// Each picture on the pasteboard, as its own bytes when they are of
-    /// a kind a note keeps — PNG, JPEG, GIF — else made a JPEG: a photo's HEIC.
+    /// a kind a note keeps — PNG, JPEG, GIF, or a PDF — else made a JPEG: a photo's HEIC.
     private static func pictures(on board: UIPasteboard) -> [EditorPastedPicture] {
         let kept: [(UTType, String)] = [(.png, "png"), (.jpeg, "jpg"), (.gif, "gif")]
         return (0..<board.numberOfItems).compactMap { index in
             let item = IndexSet(integer: index)
+            if let data = board.data(forPasteboardType: UTType.pdf.identifier, inItemSet: item)?.first {
+                let name = board.itemProviders.indices.contains(index) ? board.itemProviders[index].suggestedName : nil
+                return EditorPastedPicture(data: data, fileExtension: "pdf", name: name.map { $0.lowercased().hasSuffix(".pdf") ? $0 : $0 + ".pdf" })
+            }
             // The bytes as they are, not as UIKit hands pictures back.
             for (type, fileExtension) in kept {
                 if let data = board.data(forPasteboardType: type.identifier, inItemSet: item)?.first { return EditorPastedPicture(data: data, fileExtension: fileExtension) }

@@ -821,6 +821,8 @@ extension NoteEditorView {
 @Observable
 final class BlockChoice {
     var row: Int?
+    /// How many times the block chosen has been asked to be looked at.
+    var asked = 0
 }
 
 /// What is drawn in a row's place, told whether that row is chosen, and
@@ -835,5 +837,6 @@ struct ChosenBlock: View {
         content
             .environment(\.editorBlockChosen, choice.row == row)
             .environment(\.chooseEditorBlock, choose)
+            .environment(\.editorBlockAsked, choice.asked)
     }
 }
