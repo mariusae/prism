@@ -8,17 +8,27 @@ import AppKit
 import UIKit
 #endif
 
-/// Pictures or a PDF being looked at, over the river: those of one line of
-/// a note, and which note — where a passage highlighted is written.
+/// What is being looked at, over the river: the pictures or the PDF of one
+/// line of a note — or everything a note has to read, its pages on the web
+/// and its PDFs — and which note, where a passage highlighted is written.
 struct Viewing: Identifiable, Equatable {
     let id = UUID()
     var pictures: [EditorPicture]
     /// The note they are in, by its path.
     var note: String
     var title: String
+    /// All there is to read, one at a time; none, for a line of pictures.
+    var sources: [ReaderSource] = []
 }
 
 extension GraphStore {
+    /// Reads what a note has to read — its pages, its PDFs — over the river.
+    func readPages(of note: String, title: String) {
+        let sources = sources(path: note)
+        guard !sources.isEmpty else { return }
+        withAnimation(.easeOut(duration: 0.16)) { viewing = Viewing(pictures: [], note: note, title: title, sources: sources) }
+    }
+
     /// Looks at what a line of a note shows, over the river.
     func look(at pictures: [EditorPicture], in note: String, title: String) {
         withAnimation(.easeOut(duration: 0.16)) { viewing = Viewing(pictures: pictures, note: note, title: title) }
@@ -51,12 +61,7 @@ extension Papers {
 final class ViewerModel {
     enum State { case loading, ready, failed }
 
-    #if os(macOS)
-    /// Those shown, one to a window: a window's keys are its own viewer's.
-    private static let shown = NSHashTable<ViewerModel>.weakObjects()
-    static func shown(in window: NSWindow) -> ViewerModel? { shown.allObjects.first { !$0.isClosed && $0.view.window === window } }
-    #endif
-    @ObservationIgnored private var isClosed = false
+    @ObservationIgnored private(set) var isClosed = false
 
     let viewing: Viewing
     let store: GraphStore
@@ -89,7 +94,7 @@ final class ViewerModel {
         thumbnails.pdfView = view
         thumbnails.thumbnailSize = CGSize(width: 84, height: 110)
         thumbnails.backgroundColor = .clear
-        Self.shown.add(self)
+        ViewerKeys.add(self)
         #endif
         view.backgroundColor = Ink.page
         view.displaysPageBreaks = true
@@ -107,10 +112,15 @@ final class ViewerModel {
     }
 
     func close() {
+        retire()
+        withAnimation(.easeOut(duration: 0.14)) { if store.viewing?.id == viewing.id { store.viewing = nil } }
+    }
+
+    /// No longer shown: something else is, or nothing.
+    func retire() {
         watching.forEach { NotificationCenter.default.removeObserver($0) }
         watching = []
         isClosed = true
-        withAnimation(.easeOut(duration: 0.14)) { if store.viewing?.id == viewing.id { store.viewing = nil } }
     }
 
     // MARK: What is shown
@@ -345,6 +355,28 @@ final class ViewerModel {
     }
     #endif
 }
+
+#if os(macOS)
+/// What a window's keys go to while it is over the river.
+@MainActor
+protocol ViewerHearing: AnyObject {
+    var keyWindow: NSWindow? { get }
+    func pressed(_ event: NSEvent) -> Bool
+}
+
+@MainActor
+enum ViewerKeys {
+    private static let shown = NSHashTable<AnyObject>.weakObjects()
+    static func add(_ one: any ViewerHearing) { shown.add(one) }
+    static func shown(in window: NSWindow) -> (any ViewerHearing)? {
+        shown.allObjects.lazy.compactMap { $0 as? any ViewerHearing }.first { $0.keyWindow === window }
+    }
+}
+
+extension ViewerModel: ViewerHearing {
+    var keyWindow: NSWindow? { isClosed ? nil : view.window }
+}
+#endif
 
 /// Words, with every run of spaces and line breaks one space, and where each was: how a passage kept
 /// on one line is found on a page that breaks it over several.

@@ -69,7 +69,7 @@ final class ViewerTests: XCTestCase {
         let model = await looked()
         XCTAssertEqual(model.count, 3)
         XCTAssertTrue(model.isPaper)
-        XCTAssertTrue(ViewerModel.shown(in: window) === model)
+        XCTAssertTrue(ViewerKeys.shown(in: window) === model)
         let right = String(UnicodeScalar(NSRightArrowFunctionKey)!), left = String(UnicodeScalar(NSLeftArrowFunctionKey)!)
         XCTAssertTrue(model.pressed(key(right, 124)))
         XCTAssertEqual(model.page, 1)
@@ -85,7 +85,7 @@ final class ViewerTests: XCTestCase {
         XCTAssertNotNil(store.text(of: "notes/read.md"))
         XCTAssertTrue(model.pressed(key("\u{1B}", 53)))
         XCTAssertNil(store.viewing)
-        XCTAssertNil(ViewerModel.shown(in: window))
+        XCTAssertNil(ViewerKeys.shown(in: window))
     }
 
     func testAPassageHighlightedIsWrittenInTheNoteAndMarkedAgain() async throws {

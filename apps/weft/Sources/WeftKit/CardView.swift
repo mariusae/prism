@@ -698,11 +698,10 @@ struct CardView: View {
     /// Whether the note has something to read: a page it keeps or links to, a PDF.
     private var canRead: Bool { draft.exists && ReaderSource.any(in: draft.markdown, root: store.root) }
 
-    /// Read: on the Mac, the note's first page or PDF — a PDF here, a page in the browser.
+    /// Read: what the note has to read, its pages' words and its PDFs, over the river.
     private func read() {
-        guard let source = ReaderSource.all(in: draft.markdown, root: store.root).first else { return }
-        if source.isPDF { return store.look(at: [EditorPicture(address: source.address)], in: card.path, title: draft.title) }
-        NSWorkspace.shared.open(source.url)
+        draft.saveNow()
+        store.readPages(of: card.path, title: draft.title)
     }
 
     private func isFrontTag(_ tag: String) -> Bool {

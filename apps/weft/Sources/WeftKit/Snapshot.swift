@@ -5,6 +5,7 @@ import Prism
 import PrismEditor
 import PrismEmblem
 import SwiftUI
+import WebKit
 
 /// Draws the app's window to a PNG, for checking it without a person at
 /// it — or a screen: the window is made off screen and never shown, so
@@ -197,11 +198,15 @@ enum Snapshot {
                 store.look(at: pictures, in: card.path, title: title)
                 guard let words = environment["WEFT_VIEW_FIND"] else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    let viewer = self.window.flatMap(ViewerModel.shown(in:))
+                    let viewer = self.window.flatMap(ViewerKeys.shown(in:)) as? ViewerModel
                     viewer?.isFinding = true
                     viewer?.typed = words
                 }
             }
+        }
+        // WEFT_READ=Title: what that card has to read, read.
+        if let title = environment["WEFT_READ"], let card = store.river.cards.first(where: { $0.title == title }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { store.readPages(of: card.path, title: title) }
         }
         // WEFT_MENTIONS=Ada: a river of every page speaking of that one.
         if let page = environment["WEFT_MENTIONS"], let found = store.resolve(page), found.exists { DispatchQueue.main.async { store.openMentions(of: found.path) } }
@@ -353,19 +358,31 @@ enum Snapshot {
                     }
                 }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (environment["WEFT_VIEW"] != nil ? 3 : environment["WEFT_SWITCH"] != nil ? 1.6 : 0.8)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (environment["WEFT_READ"] != nil ? 5 : environment["WEFT_VIEW"] != nil ? 3 : environment["WEFT_SWITCH"] != nil ? 1.6 : 0.8)) {
                 guard let view = window.contentView?.superview ?? window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(3) }
                 window.layoutIfNeeded()
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 // PDFKit draws a page's words apart, and only on a screen that is on: here, they are drawn where it has the page.
-                if let pages = ViewerModel.shown(in: window)?.view { draw(pages, in: view, on: bitmap) }
-                do {
-                    try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                } catch {
-                    try? "could not write: \(error)\n".write(toFile: path + ".log", atomically: true, encoding: .utf8)
-                    exit(4)
+                if let pages = (ViewerKeys.shown(in: window) as? ViewerModel)?.view { draw(pages, in: view, on: bitmap) }
+                let finish = {
+                    do {
+                        try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    } catch {
+                        try? "could not write: \(error)\n".write(toFile: path + ".log", atomically: true, encoding: .utf8)
+                        exit(4)
+                    }
+                    exit(0)
                 }
-                exit(0)
+                // A page on the web is drawn by a process of its own: its picture is asked for.
+                guard let web = (ViewerKeys.shown(in: window) as? ArticleModel)?.web.view else { return finish() }
+                web.takeSnapshot(with: nil) { image, _ in
+                    if let image, let context = NSGraphicsContext(bitmapImageRep: bitmap) {
+                        NSGraphicsContext.current = context
+                        image.draw(in: upright(web.convert(web.bounds, to: view), in: view))
+                        context.flushGraphics()
+                    }
+                    finish()
+                }
             }
         }
     }

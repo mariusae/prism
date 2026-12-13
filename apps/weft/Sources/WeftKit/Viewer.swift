@@ -8,22 +8,95 @@ import SwiftUI
 struct ViewerPanel: View {
     let store: GraphStore
     let viewing: Viewing
-    /// Made once, when it is first in the window: not each time the river's side is drawn.
-    @State private var model: ViewerModel?
+    /// Which of what a note has to read is read.
+    @State private var index = 0
 
     var body: some View {
         ZStack {
             Color.inkPage.ignoresSafeArea()
-            if let model { ViewerPages(store: store, model: model) }
+            if viewing.sources.indices.contains(index) {
+                let source = viewing.sources[index], steps = ViewerSteps(store: store, viewing: viewing, index: $index)
+                if source.isPDF {
+                    PaperPanel(store: store, viewing: { var one = viewing; one.pictures = [EditorPicture(address: source.address)]; return one }(), steps: steps).id(source)
+                } else {
+                    ArticlePanel(store: store, viewing: viewing, source: source, steps: steps).id(source)
+                }
+            } else {
+                PaperPanel(store: store, viewing: viewing, steps: nil)
+            }
         }
-        .onAppear { if model == nil { model = ViewerModel(viewing: viewing, store: store) } }
-        .onDisappear { model?.close() }
+    }
+}
+
+private struct PaperPanel: View {
+    let store: GraphStore
+    let viewing: Viewing
+    let steps: ViewerSteps?
+    /// Made once, when it is first in the window: not each time the river's side is drawn.
+    @State private var model: ViewerModel?
+
+    var body: some View {
+        ZStack { if let model { ViewerPages(store: store, model: model, steps: steps) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onAppear { if model == nil { model = ViewerModel(viewing: viewing, store: store) } }
+            .onDisappear { model?.retire() }
+    }
+}
+
+/// Reading a note: to the page before and the next, of several; and, for a
+/// note saved to read, done with it or put off — and the next one read.
+struct ViewerSteps: View {
+    let store: GraphStore
+    let viewing: Viewing
+    @Binding var index: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if viewing.sources.count > 1 {
+                ViewerButton(symbol: "chevron.left", name: "The Page Before") { index -= 1 }.disabled(index == 0)
+                Text("\(index + 1)/\(viewing.sources.count)").font(.caption.monospacedDigit()).fixedSize().help("Which of what this note has to read")
+                ViewerButton(symbol: "chevron.right", name: "The Next Page") { index += 1 }.disabled(index >= viewing.sources.count - 1)
+            }
+            if store.isInInbox(viewing.note) {
+                Menu {
+                    ForEach(ReadingQueue.Snooze.allCases, id: \.self) { snooze in Button(snooze.title, systemImage: snooze.symbol) { finish(snooze) } }
+                } label: { Label("Later", systemImage: "clock").padding(.horizontal, 6).frame(height: 28).contentShape(Rectangle()) }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .help("Out of the Inbox, to come back another day")
+                Button { finish(nil) } label: { Label("Done", systemImage: "checkmark").padding(.horizontal, 6).frame(height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).fixedSize()
+                    .help("Out of the Inbox, and on to the next to read")
+            }
+        }
+    }
+
+    private func finish(_ snooze: ReadingQueue.Snooze?) {
+        store.finishReading(path: viewing.note, title: viewing.title, snooze: snooze)
+        if let next = store.readingQueue().pages.first(where: { $0.path != viewing.note }) {
+            store.readPages(of: next.path, title: next.title)
+        } else {
+            withAnimation(.easeOut(duration: 0.14)) { store.viewing = nil }
+        }
+    }
+}
+
+struct ViewerButton: View {
+    let symbol: String
+    let name: String
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) { Image(systemName: symbol).frame(width: 30, height: 28).contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .help(name)
+            .accessibilityLabel(name)
     }
 }
 
 private struct ViewerPages: View {
     let store: GraphStore
     @Bindable var model: ViewerModel
+    let steps: ViewerSteps?
     @FocusState private var findFocused: Bool
     @AppStorage("Viewer.hidesPages") private var hidesPages = false
 
@@ -71,6 +144,7 @@ private struct ViewerPages: View {
                 Text("\(model.page + 1) of \(model.count)").font(.callout.monospacedDigit()).foregroundStyle(Color.inkSecondary).fixedSize().padding(.leading, 6)
             }
             Spacer(minLength: 12)
+            if let steps { steps }
             if model.state == .ready {
                 if model.isPaper {
                     if model.isFinding { finding } else { button("magnifyingglass", "Find (⌘F)") { model.isFinding = true } }
@@ -106,12 +180,7 @@ private struct ViewerPages: View {
         .background(Capsule().fill(Color.inkHover))
     }
 
-    private func button(_ symbol: String, _ name: String, act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: symbol).frame(width: 30, height: 28).contentShape(Rectangle()) }
-            .buttonStyle(.plain)
-            .help(name)
-            .accessibilityLabel(name)
-    }
+    private func button(_ symbol: String, _ name: String, act: @escaping () -> Void) -> some View { ViewerButton(symbol: symbol, name: name, act: act) }
 }
 
 /// A view kept elsewhere, shown here.
