@@ -185,6 +185,18 @@ final class ViewerTests: XCTestCase {
         XCTAssertNil(ViewerKeys.shown(in: window))
     }
 
+    /// What ⌘K finds, on the Mac and the phone alike.
+    func testFindingGivesTodayFirstAndNamesANewNote() async throws {
+        for _ in 0..<50 where (try? store.engine.page(path: "notes/read.md")) ?? nil == nil { try await Task.sleep(for: .milliseconds(100)) }
+        let finder = Finder(store: store)
+        XCTAssertEqual(finder.sections(for: "").first?.rows.first?.id, "today")
+        XCTAssertEqual(finder.sections(for: " read ").first?.rows.map(\.id), ["page:notes/read.md"])
+        let new = try XCTUnwrap(finder.sections(for: "Zebras").first?.rows.first)
+        XCTAssertEqual(new.id, "new")
+        new.open(store)
+        XCTAssertEqual(store.river.all.last.map { store.title(of: $0.path, or: $0.title) }, "Zebras")
+    }
+
     func testAPDFDroppedKeepsItsNameAndItsBytes() throws {
         let file = folder.appendingPathComponent("Good Paper.pdf")
         let bytes = paper(pages: 1)

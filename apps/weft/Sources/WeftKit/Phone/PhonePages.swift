@@ -5,30 +5,21 @@ import PrismEmblem
 import SwiftUI
 import UIKit
 
-/// The Rivers page — the phone's sidebar and ⌘K at once, under the
+/// The Rivers page — the phone's sidebar, under the
 /// river: it slides away to show it. With nothing typed: Today, Inbox
 /// and Pinned, then the rivers not saved, then the rivers in the order
 /// they are dragged into on the Mac, then what was written last. At its
 /// foot, where the thumb is, the field that finds a note or names a new
-/// one; `#tag` lists a tag's notes, `is:task` what is to do. Over the
-/// river instead, the keyboard up, when a note is to be found or added.
+/// one; `#tag` lists a tag's notes, `is:task` what is to do.
 struct StartPage: View {
     let store: GraphStore
-    let mode: PhoneState.Start
     let state: PhoneState
-    /// Under the river, as the list of rivers; not laid over it.
-    var embedded = false
-    @Environment(\.dismiss) private var dismiss
 
-    /// Back to the river: slid back over this page, or this page put away.
+    /// Back to the river: slid back over this page.
     private func done() {
-        if embedded {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            typed = ""
-            withAnimation(.snappy(duration: 0.3)) { state.showsRivers = false }
-        } else {
-            dismiss()
-        }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        typed = ""
+        withAnimation(.snappy(duration: 0.3)) { state.showsRivers = false }
     }
     /// What the page opens with typed — "is:task", from the to-dos widget.
     static let seedKey = "WeftStartSeed"
@@ -42,15 +33,9 @@ struct StartPage: View {
     @State private var dragShift: CGFloat = 0
     @State private var rowHeight: CGFloat = 46
     @State private var pages: [PageInfo] = []
-    @State private var tasks: [TaskInfo] = []
-    @State private var names: [PageInfo] = []
-    @State private var hits: [SearchHit] = []
-    /// The PDFs saying it.
-    @State private var papers: [SearchHit] = []
+    /// What was typed, found: as ⌘K finds it.
+    @State private var sections: [Finder.Section] = []
     @FocusState private var typing: Bool
-
-    private var tag: String? { asked.hasPrefix("#") ? String(asked.dropFirst()).trimmingCharacters(in: .whitespaces) : nil }
-    private var asksTasks: Bool { asked.replacingOccurrences(of: " ", with: "").lowercased().hasPrefix("is:task") }
 
     private var asked: String { typed.trimmingCharacters(in: .whitespaces) }
 
@@ -70,15 +55,13 @@ struct StartPage: View {
         .safeAreaInset(edge: .bottom) { field }
         .background(Color.inkPage.ignoresSafeArea())
         .foregroundStyle(Color.inkText)
-        .task(id: store.indexRevision) { load() }
+        .task(id: store.indexRevision) { load(); find() }
         .onChange(of: typed) { _, _ in find() }
         .onAppear {
             if let seed = UserDefaults.standard.string(forKey: Self.seedKey) {
                 UserDefaults.standard.removeObject(forKey: Self.seedKey)
                 typed = seed
             }
-            guard mode != .browse else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { typing = true }
         }
     }
 
@@ -86,7 +69,7 @@ struct StartPage: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.inkSecondary)
-                TextField(mode == .add ? "Add a note to \(store.title(of: store.river))" : "Find a note, or name a new one", text: $typed)
+                TextField("Find a note, or name a new one", text: $typed)
                     .focused($typing)
                     .autocorrectionDisabled()
                     .submitLabel(.go)
@@ -96,8 +79,8 @@ struct StartPage: View {
             .padding(.horizontal, 16)
             .frame(height: 48)
             .glassEffect(.regular.interactive(), in: .capsule)
-            Button { done() } label: { Image(systemName: embedded ? "chevron.forward" : "xmark").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48) }
-                .accessibilityLabel(embedded ? "Back to \(store.title(of: store.river))" : "Close")
+            Button { done() } label: { Image(systemName: "chevron.forward").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48) }
+                .accessibilityLabel("Back to \(store.title(of: store.river))")
                 .buttonStyle(.plain)
                 .glassEffect(.regular.interactive(), in: .circle)
                 .foregroundStyle(Color.inkAccent)
@@ -263,39 +246,20 @@ struct StartPage: View {
         }
         .buttonStyle(.plain)
     }
-    private func taskRow(_ task: TaskInfo) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Button { _ = try? store.engine.setTask(path: task.path, row: task.row, text: task.text, done: true); find() } label: {
-                Image(systemName: "circle").font(.system(size: 19)).foregroundStyle(Color.inkSecondary)
-            }
-            .buttonStyle(.plain)
-            Button { open(path: task.path, title: nil) } label: {
-                Text(inlinePlainText(text: task.text)).font(.system(size: 17)).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-    }
 
     private func empty(_ said: String) -> some View {
         Text(said).foregroundStyle(Color.inkSecondary).frame(maxWidth: .infinity).padding(.top, 60)
     }
 
-    private func pageRow(_ page: PageInfo, snippet: String? = nil, named: Bool = false) -> some View {
-        Button { open(path: page.path, title: page.title) } label: {
+    private func pageRow(_ page: PageInfo) -> some View {
+        Button { go { $0.show(path: page.path, title: page.title, after: $0.river.selected) } } label: {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                EmblemView(snippet == nil || named ? store.emblem(page) : Emblem(symbol: "text.magnifyingglass"), size: 24, style: .plain, quiet: Color.inkSecondary)
+                EmblemView(store.emblem(page), size: 24, style: .plain, quiet: Color.inkSecondary)
                     .frame(width: 28)
                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.emblem(page).caption(GraphStore.shown(page))).font(.system(size: 17)).lineLimit(1)
-                    if let snippet {
-                        Text(snippet).font(.system(size: 14)).foregroundStyle(Color.inkSecondary).lineLimit(2)
-                    }
-                }
+                Text(store.emblem(page).caption(GraphStore.shown(page))).font(.system(size: 17)).lineLimit(1)
                 Spacer(minLength: 8)
-                if snippet == nil || named, let modified = page.modified {
+                if let modified = page.modified {
                     Text(Date(timeIntervalSince1970: TimeInterval(modified)), format: .relative(presentation: .named)).font(.system(size: 13)).foregroundStyle(Color.inkFaint)
                 }
             }
@@ -308,133 +272,23 @@ struct StartPage: View {
     // MARK: Finding
 
     @ViewBuilder private var finding: some View {
-        if asksTasks {
-            ForEach(Array(tasks.enumerated()), id: \.offset) { _, task in taskRow(task) }
-            if tasks.isEmpty { empty("Nothing to do") }
-        } else if let tag {
-            ForEach(names, id: \.path) { page in pageRow(page) }
-            if names.isEmpty { empty(tag.isEmpty ? "Type a tag" : "No notes tagged #\(tag)") }
-        } else {
-            words
-        }
-    }
-
-    @ViewBuilder private var words: some View {
-        // A day or a week asked for in words: today, last tuesday, next week, Jan 3.
-        if let when = store.spoken(asked) {
-            Button { open(name: when.name) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Image(systemName: "calendar").font(.system(size: 17)).foregroundStyle(Color.inkSecondary).frame(width: 28)
-                    Text(when.said).font(.system(size: 17)).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(when.name).font(.system(size: 13)).foregroundStyle(Color.inkFaint)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        // Notes of one title are told apart by their files' names.
-        let shared = store.sharedTitles(among: names)
-        ForEach(names, id: \.path) { page in pageRow(page, snippet: shared.contains(page.title) ? linkName(path: page.path) : nil, named: true) }
-        if !store.leadsSomewhere(asked) {
-            Button {
-                withAnimation(.snappy(duration: 0.28)) { _ = store.newPage(title: asked) }
-                done()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "plus").font(.system(size: 17, weight: .medium)).foregroundStyle(Color.inkAccent).frame(width: 28)
-                    Text("New Note “\(asked)”").font(.system(size: 17))
-                    Spacer()
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 9)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        let text = hits.filter { hit in !names.contains { $0.path == hit.path } && !Papers.isPaper(hit.asset ?? "") }
-        if !text.isEmpty {
-            Text("IN TEXT").font(.caption.weight(.semibold)).foregroundStyle(Color.inkSecondary).padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 2)
-            ForEach(text, id: \.path) { hit in
-                if let page = (try? store.engine.page(path: hit.path)) ?? nil {
-                    pageRow(page, snippet: hit.snippet.replacingOccurrences(of: "\n", with: " "))
-                }
-            }
-        }
-        if !papers.isEmpty {
-            Text("IN PDFS").font(.caption.weight(.semibold)).foregroundStyle(Color.inkSecondary).padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 2)
-            ForEach(papers, id: \.asset) { hit in
-                Button { open(paper: hit) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        EmblemView(Emblem(symbol: "doc.richtext"), size: 24, style: .plain, quiet: Color.inkSecondary)
-                            .frame(width: 28)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(hit.title).font(.system(size: 17)).lineLimit(1)
-                            Text(hit.snippet).font(.system(size: 14)).foregroundStyle(Color.inkSecondary).lineLimit(2)
-                        }
-                        Spacer(minLength: 8)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 9)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        if sections.allSatisfy(\.rows.isEmpty) { empty("Nothing found") } else { FoundRows(store: store, sections: sections, marksFirst: true, open: go, changed: find) }
     }
 
     private func load() {
         pages = (try? store.engine.runQuery(body: "is not: day\nis not: week\nsort: -modified\nlimit: 12", this: nil).pages) ?? []
     }
 
-    private func find() {
-        guard !asked.isEmpty else {
-            names = []
-            hits = []
-            papers = []
-            return
-        }
-        if asksTasks {
-            tasks = (try? store.engine.openTasks()) ?? []
-            return
-        }
-        if let tag {
-            names = tag.isEmpty ? [] : ((try? store.engine.runQuery(body: "tag: \(tag)\nsort: -modified\nlimit: 100", this: nil).pages) ?? [])
-            hits = []
-            papers = []
-            return
-        }
-        names = (try? store.engine.complete(typed: asked, limit: 8)) ?? []
-        hits = (try? store.engine.search(typed: asked, limit: 12)) ?? []
-        papers = (try? store.engine.searchPapers(typed: asked, limit: 6)) ?? []
-    }
+    private func find() { sections = asked.isEmpty ? [] : Finder(store: store).sections(for: asked) }
 
     private func submit() {
-        guard !asked.isEmpty else { return }
-        if let when = store.spoken(asked) { return open(name: when.name) }
-        if let first = names.first { return open(path: first.path, title: first.title) }
-        withAnimation(.snappy(duration: 0.28)) { store.open(name: asked, after: store.river.selected) }
-        done()
+        guard !asked.isEmpty, let first = sections.first(where: { !$0.rows.isEmpty })?.rows.first else { return }
+        go(first.open)
     }
 
-    /// Goes to the page a name leads to: a day's, a week's.
-    private func open(name: String) {
-        withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) }
+    private func go(_ open: @escaping @MainActor (GraphStore) -> Void) {
         done()
-    }
-
-    /// A PDF, where it says what was typed — once this page has gone: two things can't be put over the river at once.
-    private func open(paper hit: SearchHit) {
-        let asked = asked
-        done()
-        DispatchQueue.main.asyncAfter(deadline: .now() + (embedded ? 0.35 : 0.6)) { store.look(atPaper: hit, finding: asked) }
-    }
-
-    private func open(path: String, title: String?) {
-        let title = title ?? store.title(of: path)
-        withAnimation(.snappy(duration: 0.28)) { store.show(path: path, title: title, after: store.river.selected) }
-        done()
+        withAnimation(.snappy(duration: 0.28)) { open(store) }
     }
 }
 

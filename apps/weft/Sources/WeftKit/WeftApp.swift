@@ -286,7 +286,7 @@ public struct WeftMacApp: App {
 
     private func today() {
         guard let store else { return }
-        withAnimation(.snappy(duration: 0.28)) { store.open(name: QuickOpen.day(Date()), after: store.river.selected) }
+        withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: store.river.selected) }
     }
 
     private func closeAll() {

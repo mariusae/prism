@@ -230,7 +230,7 @@ public struct ContentView: View {
                         // A month of days, to go to any of them, or to a week; with ⌘ held, straight to today.
                         Button {
                             if NSEvent.modifierFlags.contains(.command) {
-                                withAnimation(.snappy(duration: 0.28)) { store.open(name: QuickOpen.day(Date()), after: store.river.selected) }
+                                withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: store.river.selected) }
                             } else {
                                 showsCalendar = true
                             }

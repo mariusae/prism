@@ -8,23 +8,8 @@ import UIKit
 @MainActor
 @Observable
 final class PhoneState {
-    enum Start: Identifiable {
-        /// To look around: the rivers, what was written last.
-        case browse
-        /// To find a note or name a new one, the keyboard up at once.
-        case add
-        /// To look around, the keyboard up at once: finding, from the river's name.
-        case find
-        var id: Int {
-            switch self {
-            case .browse: 0
-            case .add: 1
-            case .find: 2
-            }
-        }
-    }
-
-    var start: Start?
+    /// Whether a note is being found, over the river: ⌘K.
+    var finds = false
     /// Whether the river has slid away to show the Rivers page under it.
     var showsRivers = false
     /// Whether the river shown is seen whole: its cards as tiles.
@@ -33,6 +18,10 @@ final class PhoneState {
     /// The bar drawn small, while the river is read down.
     var tucked = false
     var keyboardUp = false
+
+    /// A note to be found: the box over the river, the keyboard up.
+    func find() { withAnimation(.easeOut(duration: 0.16)) { finds.toggle() } }
+
     /// How far the river has been dragged aside, to show the Rivers page under it.
     var swipe: CGFloat = 0
     /// The river being named.
@@ -106,7 +95,7 @@ struct PhoneShell: View {
                 (Color.inkPage).ignoresSafeArea()
                 // Under the river: every river, to choose one — shown as the river slides away.
                 if state.showsRivers || state.swipe > 0 {
-                    StartPage(store: store, mode: .browse, state: state, embedded: true)
+                    StartPage(store: store, state: state)
                         .frame(width: width)
                         .offset(x: state.showsRivers ? 0 : -width * 0.25 + state.swipe / 4)
                         .overlay(Color.black.opacity(state.showsRivers ? 0 : 0.08 * (1 - min(state.swipe / width, 1))).allowsHitTesting(false))
@@ -161,10 +150,12 @@ struct PhoneShell: View {
                 }
             }
         }
+        // ⌘K, at a keyboard.
+        .background { Button("Find") { state.find() }.keyboardShortcut("k", modifiers: .command).opacity(0).accessibilityHidden(true).allowsHitTesting(false) }
+        .overlay { if state.finds { PhoneFind(store: store, isShown: $state.finds).transition(.opacity.combined(with: .offset(y: 12))) } }
         .foregroundStyle(Color.inkText)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in state.keyboardUp = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in state.keyboardUp = false }
-        .fullScreenCover(item: $state.start) { mode in StartPage(store: store, mode: mode, state: state) }
         .fullScreenCover(isPresented: $state.showsCards) { CardsOverview(store: store, river: store.river, isShown: $state.showsCards) }
         // Pinched together, the river is seen whole.
         .simultaneousGesture(MagnifyGesture().onEnded { if $0.magnification < 0.75, !store.river.all.isEmpty { state.showsCards = true } })
@@ -224,7 +215,7 @@ struct PhoneShell: View {
             // Out of any card being written, and anything over the river: the bar, and its +, up.
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             store.river.writing = nil
-            state.start = nil
+            state.finds = false
             state.showsCards = false
             state.showsRivers = false
             state.tucked = false
@@ -306,7 +297,7 @@ struct RiverColumn: View {
             ScrollView {
                 if isCurrent { title }
                 if river.all.isEmpty, river.query == nil {
-                    ContentUnavailableView("Nothing Open", systemImage: "rectangle.stack", description: Text("Tap the river\u{2019}s name to find a note, or + to start one."))
+                    ContentUnavailableView("Nothing Open", systemImage: "rectangle.stack", description: Text("Tap the magnifying glass to find a note, or + to start one."))
                         .padding(.top, 80)
                 } else {
                     LazyVStack(spacing: 0) {
@@ -564,7 +555,7 @@ struct PhoneBar: View {
     /// Whether the bar is being dragged: false again however the drag stops.
     @GestureState private var turningNow = false
 
-    /// The day it is, for Today's number: told again at midnight.
+    /// The day it is, for the number Home shows: told again at midnight.
     @State private var dayNow = Date()
 
     private var river: River { store.river }
@@ -577,8 +568,8 @@ struct PhoneBar: View {
 
     /// Down the right edge, under the clock, as Claude's app stands its
     /// rail: back and ⋯ apart, at the top; then one pill of where to go —
-    /// the rivers (and finding), today — and a new note, today lit while
-    /// today's card is the one in hand, the rivers while they are shown. It
+    /// Home, the rivers, finding — and a new note, Home lit while it is
+    /// shown, the rivers while they are. It
     /// has the column to itself, with nothing read under it: flat, not glass,
     /// and grey but for the place shown and the +.
     private var column: some View {
@@ -588,7 +579,7 @@ struct PhoneBar: View {
             Color.clear.frame(height: 14)
             VStack(spacing: 2) {
                 homeMenu {
-                    Image(systemName: homeLit ? "house.fill" : "house").font(.system(size: 18, weight: .medium))
+                    Image(systemName: homeSymbol).contentTransition(.symbolEffect(.replace)).font(.system(size: 18, weight: .medium))
                         .frame(width: 48, height: 48)
                         .modifier(RailLight(lit: homeLit))
                         .contentShape(Circle())
@@ -596,7 +587,7 @@ struct PhoneBar: View {
                 railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
                     withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
                 }
-                today(inPill: true)
+                railButton("magnifyingglass", "Find") { state.find() }
                 new(inPill: true)
             }
             .padding(4)
@@ -666,29 +657,39 @@ struct PhoneBar: View {
     /// Whether Home is the river shown.
     private var atHome: Bool { river.name == GraphStore.homeRiver }
 
-    /// The rail lights one place at a time: the rivers, then today's card, then Home.
-    private var homeLit: Bool { atHome && !state.showsRivers && !atToday }
+    /// The rail lights one place at a time: the rivers, or Home.
+    private var homeLit: Bool { atHome && !state.showsRivers }
 
-    /// Home: from the river shown, or from the rivers.
+    /// Home is a house — and, at Home, today: a calendar's leaf with the day's number on it.
+    private var homeSymbol: String { homeLit ? "\(Calendar.current.component(.day, from: dayNow)).calendar" : "house" }
+
+    /// Home, from another river or from the rivers; at Home, today's note
+    /// there. So twice tapped, from anywhere, it is today.
     private func goHome() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if homeLit {
+            withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
+            return
+        }
         withAnimation(.snappy(duration: 0.3)) {
             store.goHome()
             state.showsRivers = false
         }
     }
 
-    /// Home, in the bar: a house, filled while Home is shown.
+    /// Home, in the bar.
     private var homeButton: some View {
         homeMenu {
-            Image(systemName: atHome ? "house.fill" : "house").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).contentShape(Circle())
+            Image(systemName: homeSymbol).contentTransition(.symbolEffect(.replace)).font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).contentShape(Circle())
         }
         .glassEffect(.regular.interactive(), in: .circle)
     }
 
-    /// Home, tapped; held, the rivers shown lately — as Today, held, gives other days.
+    /// Home, tapped; held, another date to go to, and the rivers shown lately.
     private func homeMenu<Face: View>(@ViewBuilder _ face: () -> Face) -> some View {
         Menu {
+            Button("Go to Date…", systemImage: "calendar") { showsCalendar = true }
+            Divider()
             ForEach(store.recentRivers, id: \.self) { place in
                 Button {
                     withAnimation(.snappy(duration: 0.3)) {
@@ -708,8 +709,8 @@ struct PhoneBar: View {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel("Home")
-        .accessibilityHint("Hold for the rivers shown lately")
+        .accessibilityLabel(homeLit ? "Today" : "Home")
+        .accessibilityHint("Hold for another date, or the rivers shown lately")
     }
 
     /// A recent river's name, and a symbol for it: its icon, or a river's.
@@ -725,36 +726,7 @@ struct PhoneBar: View {
         }
     }
 
-    /// A calendar's leaf with today's number on it.
-    private var todaySymbol: String { "\(Calendar.current.component(.day, from: dayNow)).calendar" }
-
-    /// Whether today's card is the one in hand: the rail lights Today.
-    private var atToday: Bool {
-        guard let id = river.selected, let card = river.card(id) else { return false }
-        return card.path == "daily/\(Days.name(Date())).md"
-    }
-
-    /// Today: tapped, today's note; held, any date. In the rail's pill, no glass of its own.
-    private func today(inPill: Bool) -> some View {
-        Image(systemName: todaySymbol).font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
-            .modifier(RailLight(lit: inPill && atToday && !state.showsRivers))
-            .contentShape(Circle())
-            .onTapGesture {
-                withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
-                store.rememberRivers()
-            }
-            .onLongPressGesture(minimumDuration: 0.4) {
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                showsCalendar = true
-            }
-            .accessibilityLabel("Today")
-            .accessibilityHint("Hold to go to another date")
-            .accessibilityAddTraits(.isButton)
-            .modifier(OwnGlass(on: !inPill))
-    }
-
-    /// At the foot: today, the river's name — to find a note, or go
-    /// elsewhere — and a new note.
+    /// At the foot: Home, finding, everything else, and a new note.
     private var bar: some View {
         GlassEffectContainer(spacing: 8) {
             if state.tucked {
@@ -762,27 +734,19 @@ struct PhoneBar: View {
                 Color.clear.frame(height: 1)
             } else {
                 HStack(spacing: 8) {
+                    // Home first, where it never moves: going there makes a way back, whose arrow
+                    // would else come under a second tap.
+                    if !nameOnly { homeButton.glassEffectID("home", in: glass) }
                     // Back, while there is somewhere to go back to — or forward, gone all the way back.
                     if store.canGoBack || store.canGoForward, !nameOnly { back.transition(.scale.combined(with: .opacity)) }
-                    // Home: always somewhere to go back to.
-                    if !nameOnly { homeButton.glassEffectID("home", in: glass) }
-                    // Today: tapped, today's note; held, any date. (Finding is the river's name, beside it.)
-                    if !nameOnly { Image(systemName: todaySymbol).font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
-                        .contentShape(Circle())
-                        .onTapGesture {
-                            withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
-                            store.rememberRivers()
-                        }
-                        .onLongPressGesture(minimumDuration: 0.4) {
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            showsCalendar = true
-                        }
-                        .accessibilityLabel("Today")
-                        .accessibilityHint("Hold to go to another date")
-                        .accessibilityAddTraits(.isButton)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                        .glassEffectID("find", in: glass)
-                    .highPriorityGesture(turning) }
+                    if !nameOnly {
+                        Button { state.find() } label: { Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).contentShape(Circle()) }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Find")
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .glassEffectID("find", in: glass)
+                            .highPriorityGesture(turning)
+                    }
                     if !nameOnly { more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle).glassEffectID("more", in: glass) }
                     // Between them, room to drag the river aside by: past a third of the way, every river.
                     Color.clear.frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
