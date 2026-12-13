@@ -54,12 +54,13 @@ extension GraphStore {
         let here = river.cards
         let said = cards.count == 1 ? "“\(title(of: cards[0].path, or: cards[0].title))”" : "\(cards.count) cards"
         let verb = copying ? "Copied" : "Moved"
+        let symbol = copying ? "doc.on.doc" : "arrow.right.square"
         switch target {
         case .open(let id):
             guard let other = rivers.first(where: { $0.id == id }), other !== river else { return }
             let there = other.cards
             withAnimation(.snappy(duration: 0.24)) { send(ids, from: river, to: other, copying: copying) }
-            undoable("\(verb) \(said) to \(title(of: other))") { [weak self] in
+            undoable("\(verb) to \(title(of: other))", symbol: symbol, said: "\(verb) \(said) to \(title(of: other))") { [weak self] in
                 river.cards = here
                 other.cards = there
                 self?.rememberRivers()
@@ -74,7 +75,7 @@ extension GraphStore {
             if !copying { withAnimation(.snappy(duration: 0.24)) { for card in cards { river.close(card.id) } } }
             noteSaved(name)
             rememberRivers()
-            undoable("\(verb) \(said) to \(name)") { [weak self] in
+            undoable("\(verb) to \(name)", symbol: symbol, said: "\(verb) \(said) to \(name)") { [weak self] in
                 guard let self else { return }
                 _ = try? self.engine.saveRiver(name: name, river: before)
                 self.noteSaved(name)
@@ -96,7 +97,7 @@ extension GraphStore {
             currentRiver = rivers.firstIndex { $0.id == shown } ?? currentRiver
             if made.name != nil { save(made) }
             rememberRivers()
-            undoable("\(verb) \(said) to \(made.name ?? "a new river")") { [weak self] in
+            undoable("\(verb) to \(made.name ?? "a new river")", symbol: symbol, said: "\(verb) \(said) to \(made.name ?? "a new river")") { [weak self] in
                 guard let self else { return }
                 self.rivers.removeAll { $0 === made }
                 if let name = made.name { _ = try? self.engine.deleteRiver(name: name) }

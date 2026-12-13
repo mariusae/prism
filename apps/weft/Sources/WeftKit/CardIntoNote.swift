@@ -150,8 +150,8 @@ final class CardIntoNote {
         // In the river, the card goes back to where it was: copied, it stays there; moved, it is gone, and comes back there undone.
         if let place { river.move(card.id, toPlace: place) }
         if !copying {
-            let said = "Moved “\(store.title(of: card.path, or: card.title))” into “\(store.title(of: target.path, or: target.title))”"
-            store.delete(card.id, in: river, saying: said)
+            let into = store.title(of: target.path, or: target.title)
+            store.delete(card.id, in: river, saying: "Moved to \(into)", symbol: "arrow.right.square", said: "Moved “\(store.title(of: card.path, or: card.title))” into “\(into)”")
         }
         return true
     }

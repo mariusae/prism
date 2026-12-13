@@ -300,7 +300,7 @@ extension GraphStore {
             draft.setField(Self.returnsToKey, values: [Self.inboxRiver])
         }
         draft.saveNow()
-        undoable("\(snooze == nil ? "Done with" : "Put off") “\(draft.title)”") { [weak self] in
+        undoable(snooze == nil ? "Done" : "Put off", symbol: snooze == nil ? "checkmark" : "clock", said: "\(snooze == nil ? "Done with" : "Put off") “\(draft.title)”") { [weak self] in
             guard let self else { return }
             let draft = self.draft(path: path, title: title)
             self.setIn(Self.inboxRiver, path: path, title: title, true)

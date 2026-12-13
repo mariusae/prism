@@ -144,7 +144,7 @@ public struct ContentView: View {
                     }
                 }
                 .animation(.easeOut(duration: 0.12), value: store.movingCards?.id)
-                .overlay(alignment: .bottom) { UndoToast(store: store).padding(.bottom, 16) }
+                .overlay(alignment: .bottom) { UndoPill(store: store).padding(.bottom, 16) }
                 // Finding in the river: at its top right, as a document's find is.
                 .overlay(alignment: .topTrailing) {
                     if store.finding.isShown {
@@ -371,33 +371,4 @@ struct RiverLook: View {
     }
 }
 
-/// At the river's foot, a moment: what was just done, and Undo. Whatever
-/// closes, removes or deletes is done at once, and taken back from here.
-struct UndoToast: View {
-    let store: GraphStore
-
-    var body: some View {
-        Group {
-            if let offer = store.undoOffer {
-                HStack(spacing: 12) {
-                    Text(offer.said).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.inkSecondary)
-                    Button("Undo") { withAnimation(.snappy(duration: 0.28)) { _ = store.takeUndo() } }
-                        .buttonStyle(.plain)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Color.inkAccent)
-                }
-                .font(.callout)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .frame(maxWidth: 420)
-                .fixedSize()
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .id(offer.id)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .help("Undo (⌘Z)")
-            }
-        }
-        .animation(.snappy(duration: 0.25), value: store.undoOffer?.id)
-    }
-}
 #endif

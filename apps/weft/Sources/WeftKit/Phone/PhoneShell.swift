@@ -416,7 +416,7 @@ struct RiverColumn: View {
                 if isCurrent {
                     VStack(spacing: 8) {
                         SyncNotice(store: store)
-                        PhoneUndo(store: store)
+                        UndoPill(store: store)
                         if !state.keyboardUp, river.writing == nil, !barOnSide { PhoneBar(store: store, state: state) }
                     }
                     .padding(.bottom, 4)
@@ -532,32 +532,6 @@ struct SyncNotice: View {
             .padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
             .transition(.move(edge: .bottom).combined(with: .opacity))
-    }
-}
-
-/// At the river's foot, a moment: what was just done, and Undo.
-struct PhoneUndo: View {
-    let store: GraphStore
-
-    var body: some View {
-        Group {
-            if let offer = store.undoOffer {
-                HStack(spacing: 12) {
-                    Text(offer.said).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.inkSecondary)
-                    Button("Undo") { withAnimation(.snappy) { _ = store.takeUndo() } }
-                        .fontWeight(.semibold)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.inkAccent)
-                }
-                .font(.callout)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .id(offer.id)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .animation(.snappy(duration: 0.25), value: store.undoOffer?.id)
     }
 }
 

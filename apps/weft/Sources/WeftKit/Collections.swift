@@ -126,13 +126,13 @@ extension GraphStore {
     public func togglePinned(path: String, title: String) {
         let now = !isPinned(path)
         setIn(Self.pinnedRiver, path: path, title: title, now, atEnd: true)
-        undoable(now ? "Pinned" : "Unpinned") { [weak self] in self?.setIn(Self.pinnedRiver, path: path, title: title, !now, atEnd: true) }
+        undoable(now ? "Pinned" : "Unpinned", symbol: now ? "pin" : "pin.slash") { [weak self] in self?.setIn(Self.pinnedRiver, path: path, title: title, !now, atEnd: true) }
     }
 
     public func toggleInbox(path: String, title: String) {
         let now = !isInInbox(path)
         setIn(Self.inboxRiver, path: path, title: title, now)
-        undoable(now ? "Added to the Inbox" : "Out of the Inbox") { [weak self] in self?.setIn(Self.inboxRiver, path: path, title: title, !now) }
+        undoable(now ? "Added to Inbox" : "Out of Inbox", symbol: now ? "tray.and.arrow.down" : "tray.and.arrow.up") { [weak self] in self?.setIn(Self.inboxRiver, path: path, title: title, !now) }
     }
 
     /// Moves the index's revision on, for what reads a river's membership.
@@ -170,7 +170,7 @@ extension GraphStore {
             rememberRivers()
         }
         touchCollections()
-        undoable(now ? "Archived “\(draft.title)”" : "Unarchived “\(draft.title)”") { [weak self] in
+        undoable(now ? "Archived" : "Unarchived", symbol: "archivebox", said: now ? "Archived “\(draft.title)”" : "Unarchived “\(draft.title)”") { [weak self] in
             guard let self else { return }
             if let action { self.forgetShut(action: action) }
             let draft = self.draft(path: path, title: title)

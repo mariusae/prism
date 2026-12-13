@@ -1339,7 +1339,9 @@ public final class GraphStore {
     /// What was just done that can be undone: said, a moment, at the
     /// river's foot. Nothing that closes, removes or deletes asks first;
     /// it is done, and for a few seconds can be taken back.
-    public private(set) var undoOffer: (id: Int, said: String)?
+    /// `word` and `symbol` are what is shown — "Deleted", a bin — and
+    /// `said` is all of it, with what it was done to.
+    public private(set) var undoOffer: (id: Int, word: String, symbol: String, said: String)?
     @ObservationIgnored private var undoing: (@MainActor () -> Void)?
     @ObservationIgnored private var offerClearing: Task<Void, Never>?
     @ObservationIgnored private var offers = 0
@@ -1347,11 +1349,11 @@ public final class GraphStore {
     static let undoSeconds = 6.0
 
     /// Says something was done, and keeps how to undo it.
-    public func undoable(_ said: String, undo: @escaping @MainActor () -> Void) {
+    public func undoable(_ word: String, symbol: String, said: String? = nil, undo: @escaping @MainActor () -> Void) {
         offerClearing?.cancel()
         offers += 1
         undoing = undo
-        undoOffer = (offers, said)
+        undoOffer = (offers, word, symbol, said ?? word)
         offerClearing = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.undoSeconds))
             guard !Task.isCancelled else { return }
@@ -1479,13 +1481,13 @@ public final class GraphStore {
         // A note closed with nothing in it — no title, no words — is not
         // kept, whatever else its file holds. Undo brings it back.
         if NotePath.isNote(card.path), draft.exists, draft.isBlank, draft.isUntitled {
-            delete(id, in: river, saying: "Deleted an empty note")
+            delete(id, in: river, saying: "Deleted empty note")
             return
         }
         let action = remember(shut: [(card, river.cards.firstIndex { $0.id == id } ?? 0, found)], in: river)
         river.close(id)
         rememberRivers()
-        undoable("\(found ? "Removed" : "Closed") “\(title(of: card.path, or: card.title))”") { [weak self, weak river] in
+        undoable(found ? "Removed" : "Closed", symbol: SwipeAction.closeSymbol, said: "\(found ? "Removed" : "Closed") “\(title(of: card.path, or: card.title))”") { [weak self, weak river] in
             guard let self, let river else { return }
             self.shut.removeAll { $0.action == action }
             self.restore(river, to: before)
@@ -1493,8 +1495,9 @@ public final class GraphStore {
     }
 
     /// Deletes a card's note, and closes the card. The note is kept, as
-    /// it was written, for as long as the offer to undo stands.
-    public func delete(_ id: Card.ID, in river: River, saying: String? = nil) {
+    /// it was written, for as long as the offer to undo stands. `saying`:
+    /// what was done, when it was more than deleting; and its sign.
+    public func delete(_ id: Card.ID, in river: River, saying: String? = nil, symbol: String = "trash.fill", said full: String? = nil) {
         guard let card = river.card(id) else { return }
         let before = stood(river)
         let draft = draft(path: card.path, title: card.title)
@@ -1508,7 +1511,7 @@ public final class GraphStore {
         // Not taken out of what a query finds: it is gone, and will not be found.
         river.hidden = before.hidden
         rememberRivers()
-        undoable(saying ?? "Deleted “\(said)”") { [weak self, weak river] in
+        undoable(saying ?? "Deleted", symbol: symbol, said: full ?? saying ?? "Deleted “\(said)”") { [weak self, weak river] in
             guard let self else { return }
             self.shut.removeAll { $0.action == action }
             if let written { _ = try? self.engine.write(path: card.path, content: written) }
@@ -1526,7 +1529,7 @@ public final class GraphStore {
         river.cards.removeAll { $0.id != kept }
         if river.writing.map({ $0 != kept }) ?? false { river.writing = nil }
         rememberRivers()
-        undoable("Closed \(closing.count) \(closing.count == 1 ? "card" : "cards")") { [weak self, weak river] in
+        undoable("Closed \(closing.count) \(closing.count == 1 ? "card" : "cards")", symbol: SwipeAction.closeSymbol) { [weak self, weak river] in
             guard let self, let river else { return }
             self.shut.removeAll { $0.action == action }
             self.restore(river, to: before)
@@ -1542,7 +1545,7 @@ public final class GraphStore {
         for river in named { river.name = nil }
         rememberRivers()
         guard let was else { return }
-        undoable("Deleted river “\(name)”") { [weak self] in
+        undoable("Deleted river", symbol: "trash.fill", said: "Deleted river “\(name)”") { [weak self] in
             guard let self else { return }
             _ = try? self.engine.saveRiver(name: name, river: was)
             for river in named { river.name = name }
@@ -1569,7 +1572,7 @@ public final class GraphStore {
         rememberRivers()
         // A river with nothing in it is no loss.
         guard !closed.all.isEmpty || closed.isStyled || closed.query != nil else { return }
-        undoable("Closed river “\(title(of: closed))”") { [weak self] in
+        undoable("Closed river", symbol: SwipeAction.closeSymbol, said: "Closed river “\(title(of: closed))”") { [weak self] in
             guard let self else { return }
             self.rivers.insert(closed, at: min(index, self.rivers.count))
             self.currentRiver = min(shown, self.rivers.count - 1)
