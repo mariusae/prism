@@ -281,6 +281,9 @@ struct RiverColumn: View {
     let isCurrent: Bool
     @Environment(\.barOnSide) private var barOnSide
     @Environment(\.riverWidth) private var riverWidth
+    @Environment(\.riverHeight) private var riverHeight
+    /// Whether the timeline has been brought to the day it opens on.
+    @State private var placed = false
     /// The status bar's room at the top: none on an iPhone Duo folded, whose status bar runs down the side.
     @State private var topInset: CGFloat = 0
     @State private var travelled: CGFloat = 0
@@ -301,9 +304,7 @@ struct RiverColumn: View {
                         .padding(.top, 80)
                 } else {
                     LazyVStack(spacing: 0) {
-                        if river.isTimeline {
-                            if river.upcoming > 0 { UpcomingDays(store: store, river: river).padding(.horizontal, Measures.riverSides + 16) }
-                        } else if river.query != nil {
+                        if river.query != nil, !river.isTimeline {
                             Button { store.queryAsk = .edit(river) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(store.emblem(of: river).color?.color ?? Color.inkSecondary)
@@ -322,7 +323,7 @@ struct RiverColumn: View {
                         ForEach(river.all) { card in
                             PhoneCard(store: store, river: river, card: card)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: {
-                                    scroll.saw(card, at: $0, in: river)
+                                    scroll.saw(card, at: $0, in: river, top: river.isTimeline ? 40 : 0)
                                     river.sawDay(card, at: $0, top: 44)
                                 }
                                 .opacity(state.carry.isCarried(card.id) ? 0.45 : 1)
@@ -337,7 +338,9 @@ struct RiverColumn: View {
                                 .transition(.poof)
                         }
                     }
-                    .padding(.vertical, Measures.riverEnds)
+                    .padding(.top, Measures.riverEnds)
+                    // Under the last of the days, room for today to stand at the top.
+                    .padding(.bottom, river.isTimeline ? max(riverHeight - 200, Measures.riverEnds) : Measures.riverEnds)
                     .frame(maxWidth: 820)
                     .frame(maxWidth: .infinity)
                     .animation(.snappy(duration: 0.28), value: river.all.map(\.id))
@@ -353,8 +356,15 @@ struct RiverColumn: View {
             // Shown again: back where it was read to.
             .task {
                 try? await Task.sleep(for: .milliseconds(40))
+                if river.isTimeline { return scroll.openDays(river, proxy: proxy, position: $position, top: 40) { placed = true } }
                 scroll.restore(river, proxy: proxy, position: $position)
             }
+            // Days found since, over what is read: it stays where it is.
+            .onChange(of: river.all.map(\.id)) { _, _ in
+                if river.isTimeline, placed { scroll.openDays(river, proxy: proxy, position: $position, top: 40) {} }
+            }
+            // The days not seen till they stand where they are opened.
+            .opacity(river.isTimeline && !placed ? 0 : 1)
             .refreshable { _ = await store.syncAndWait() }
             // Pinched together, every card folds; apart, every one opens.
             .simultaneousGesture(MagnifyGesture().onEnded { pinch in
@@ -364,6 +374,7 @@ struct RiverColumn: View {
             })
             .onScrollPhaseChange { _, phase in
                 byHand = phase == .interacting || phase == .decelerating
+                if phase == .interacting { scroll.letGo() }
                 if phase == .idle { store.rememberRiversSoon() }
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
@@ -407,7 +418,7 @@ struct RiverColumn: View {
             .onChange(of: river.scrollTarget?.tick) { _, _ in
                 guard let target = river.scrollTarget?.card else { return }
                 // A day, its name clear of the month over it.
-                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 40, near: river.isNear(target), first: river.all.first?.id == target) }
+                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 40, near: river.isNear(target)) }
                 // To the top of what shows — under the clock, not behind it.
                 let top = UnitPoint(x: 0.5, y: 0.08)
                 withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(target, anchor: top) }

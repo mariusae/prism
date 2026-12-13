@@ -153,6 +153,19 @@ extension NoteEditorView {
         /// placed again — the first time too, for a view placed before it
         /// knew how wide it would be.
         var blocksPlacedFor: CGFloat = -1
+        /// The width it is about to be given, while it has none of its own.
+        private var widthToCome: CGFloat = 0
+
+        /// Asked how tall it is at a width before it has been given one: its blocks are
+        /// laid out for that one, or a picture in it would be as tall as it is in no room
+        /// at all, and everything under it would move a moment after it was drawn.
+        func makeRoom(for width: CGFloat) {
+            guard let view, hasBlocks, view.bounds.width <= 0, !isApplying, abs(width - blocksPlacedFor) > 0.5 else { return }
+            widthToCome = width
+            // The text in lines as wide, first: where a block stands is read from them.
+            _ = view.height(forWidth: width)
+            restyle()
+        }
 
         /// Dresses the text again, as the editor reads it.
         func restyle() {
@@ -318,8 +331,9 @@ extension NoteEditorView {
             defer { standIns = standing }
             var used = Set<String>()
             var placed: [(host: BlockHost, range: NSRange, indent: CGFloat)] = []
-            let width = max(view.bounds.width - view.sideInset * 2, 120)
-            blocksPlacedFor = view.bounds.width
+            let room = view.bounds.width > 0 ? view.bounds.width : widthToCome
+            let width = max(room - view.sideInset * 2, 120)
+            blocksPlacedFor = room
             for (index, found) in blocks(in: storage.string as NSString).enumerated() {
                 var block = found.block
                 // A block in a row stands in from the margin as the row's words do.

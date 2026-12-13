@@ -227,6 +227,7 @@ public struct NoteEditorView: NSViewRepresentable {
 
     public func sizeThatFits(_ proposal: ProposedViewSize, nsView: NoteTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width > 0, width.isFinite else { return nil }
+        context.coordinator.makeRoom(for: width)
         return CGSize(width: width, height: nsView.height(forWidth: width))
     }
 }

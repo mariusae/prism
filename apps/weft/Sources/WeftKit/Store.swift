@@ -1844,9 +1844,8 @@ public final class River: Identifiable {
     public var isTimeline: Bool { name == GraphStore.timelineRiver && query == GraphStore.timelineQuery }
     /// Days asked for that have nothing in them yet — picked in the calendar — shown all the same.
     @ObservationIgnored private var asked: Set<String> = []
-    /// The days after today, shown; and how many have something in them.
-    public var showsUpcoming = false
-    public private(set) var upcoming = 0
+    /// The day it was when the days were last found: on another, the timeline is at today again.
+    @ObservationIgnored private var foundOn: String?
     /// Under each day, how many with nothing in them come before the next.
     private(set) var gaps: [Card.ID: Int] = [:]
     /// The day across the top of what shows: what the month over it is read from.
@@ -1865,8 +1864,9 @@ public final class River: Identifiable {
     func take(days: [String], today: String = Days.name(Date())) {
         written = days
         if let id = writing, let day = card(id).flatMap({ Timeline.day(of: $0.path) }) { asked.insert(day) }
-        let (shown, later) = Timeline.days(written: days, asked: asked, today: today, upcoming: showsUpcoming)
-        if upcoming != later { upcoming = later }
+        if foundOn != today, writing == nil { scrolled = nil }
+        foundOn = today
+        let shown = Timeline.days(written: days, asked: asked, today: today)
         var between: [Card.ID: Int] = [:]
         let cards = shown.map { day in
             let path = Timeline.path(of: day.name)
@@ -1895,10 +1895,10 @@ public final class River: Identifiable {
         reveal(found[index].id, from: after)
     }
 
-    /// The day shown before one, or after it: the next down the timeline, or up.
+    /// The day shown before one, or after it: the next up the timeline, or down.
     func step(from id: Card.ID, days: Int) {
-        guard let index = found.firstIndex(where: { $0.id == id }), found.indices.contains(index - days) else { return }
-        reveal(found[index - days].id)
+        guard let index = found.firstIndex(where: { $0.id == id }), found.indices.contains(index + days) else { return }
+        reveal(found[index + days].id)
     }
 
     func settle(on id: Card.ID?) {
@@ -2245,7 +2245,10 @@ public final class River: Identifiable {
     public func select(step: Int) {
         let cards = all
         guard !cards.isEmpty else { return }
-        let index = selected.flatMap { id in cards.firstIndex(where: { $0.id == id }) } ?? (step > 0 ? -1 : cards.count)
+        // None chosen: from the end — or, in the timeline, from the day being read.
+        let place = isTimeline ? placeRead?.card : nil
+        let reading = cards.firstIndex { $0.id == place }
+        let index = selected.flatMap { id in cards.firstIndex(where: { $0.id == id }) } ?? reading ?? (step > 0 ? -1 : cards.count)
         let to = min(max(index + step, 0), cards.count - 1)
         // Stepped to, with the arrows: chosen and shown, and left folded if it is.
         reveal(cards[to].id, unfolding: false)

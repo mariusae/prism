@@ -34,19 +34,16 @@ final class TimelineTests: XCTestCase {
 
     private var shown: [String] { store.river.all.map(\.title) }
 
-    func testOrderGapsAndLater() {
-        let (days, later) = Timeline.days(written: ["2026-03-01", "2026-03-09", "2026-02-27", "2026-03-20"], asked: [], today: "2026-03-10", upcoming: false)
-        XCTAssertEqual(days, [.init(name: "2026-03-10", gap: 0), .init(name: "2026-03-09", gap: 7), .init(name: "2026-03-01", gap: 1), .init(name: "2026-02-27", gap: 0)])
-        XCTAssertEqual(later, 1)
-        XCTAssertEqual(Timeline.days(written: ["2026-03-20"], asked: [], today: "2026-03-10", upcoming: true).days.map(\.name), ["2026-03-20", "2026-03-10"])
-        // Asked for by name, a day to come is shown without the rest.
-        XCTAssertEqual(Timeline.days(written: ["2026-03-20", "2026-03-21"], asked: ["2026-03-20"], today: "2026-03-10", upcoming: false).days.map(\.name), ["2026-03-20", "2026-03-10"])
+    func testOrderAndGaps() {
+        let days = Timeline.days(written: ["2026-03-01", "2026-03-09", "2026-02-27", "2026-03-20"], asked: ["2026-03-12"], today: "2026-03-10")
+        XCTAssertEqual(days, [.init(name: "2026-02-27", gap: 1), .init(name: "2026-03-01", gap: 7), .init(name: "2026-03-09"), .init(name: "2026-03-10", gap: 1),
+                              .init(name: "2026-03-12", gap: 7), .init(name: "2026-03-20")])
     }
 
     /// A day is as long as it is: the clocks going forward or back put no day between two.
     func testGapsAcrossClockChanges() {
         for pair in [("2026-03-07", "2026-03-09"), ("2026-10-31", "2026-11-02"), ("2026-03-28", "2026-03-30"), ("2026-10-24", "2026-10-26")] {
-            XCTAssertEqual(Timeline.days(written: [pair.0, pair.1], asked: [], today: pair.1, upcoming: false).days.first?.gap, 1)
+            XCTAssertEqual(Timeline.days(written: [pair.0, pair.1], asked: [], today: pair.1).first?.gap, 1)
         }
     }
 
@@ -54,20 +51,24 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual([1, 3, 59, 60, 400, 800].map(Timeline.said(gap:)), ["1 day", "3 days", "59 days", "2 months", "13 months", "2 years"])
     }
 
-    func testTodayFirstAndBlankDaysLeftOut() {
+    func testInOrderAndBlankDaysLeftOut() {
         XCTAssertTrue(store.river.isTimeline)
-        XCTAssertEqual(shown, [today, day(-1), day(-5)])
+        XCTAssertEqual(shown, [day(-5), day(-1), today, day(10)])
         XCTAssertFalse(store.river.all.contains { $0.folded })
-        XCTAssertEqual(store.river.upcoming, 1)
-        store.river.showsUpcoming = true
+        // Opened, it is on today; left partway, where it was read; and on another day, on today again.
+        let card = { self.store.river.placeRead.flatMap { self.store.river.card($0.card) }?.title }
+        XCTAssertEqual(card(), today)
+        store.river.scrolled = .init(spot: store.river.all[0].spot, offset: 30)
         store.find(for: store.river)
-        XCTAssertEqual(shown.first, day(10))
+        XCTAssertEqual(card(), day(-5))
+        store.river.take(days: [day(-5), today], today: day(1))
+        XCTAssertEqual(card(), today)
     }
 
     /// Picked in the calendar, a day with nothing in it is put where it goes, to be written in.
     func testEmptyDayGoneTo() {
         store.open(name: day(-3), after: nil)
-        XCTAssertEqual(shown, [today, day(-1), day(-3), day(-5)])
+        XCTAssertEqual(shown, [day(-5), day(-3), day(-1), today, day(10)])
         XCTAssertEqual(store.river.selected.flatMap { store.river.card($0) }?.title, day(-3))
         XCTAssertTrue(store.river.isTimeline)
         // The arrows go along the days that are shown.
@@ -87,7 +88,7 @@ final class TimelineTests: XCTestCase {
         store.goBack()
         XCTAssertTrue(store.river.isTimeline)
         XCTAssertEqual(store.river.selected, from)
-        XCTAssertEqual(shown, [today, day(-1), day(-5)])
+        XCTAssertEqual(shown, [day(-5), day(-1), today, day(10)])
     }
 
     func testNewNoteIsMadeAtHome() {
@@ -107,7 +108,7 @@ final class TimelineTests: XCTestCase {
         store.river.move(first, toPlace: 0)
         store.open(name: day(-3), after: nil)
         store.rememberRivers()
-        XCTAssertEqual(shown, [today, day(-1), day(-3), day(-5)])
+        XCTAssertEqual(shown, [day(-5), day(-3), day(-1), today, day(10)])
         XCTAssertFalse(store.river.all.contains { $0.folded })
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), before)
     }
@@ -133,7 +134,7 @@ final class TimelineTests: XCTestCase {
         let id = store.river.all[1].id
         store.river.writing = id
         store.river.take(days: [day(-5)])
-        XCTAssertEqual(shown, [today, day(-1), day(-5)])
+        XCTAssertEqual(shown, [day(-5), day(-1), today])
         XCTAssertEqual(store.river.all[1].id, id)
     }
 

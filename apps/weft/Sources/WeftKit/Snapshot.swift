@@ -188,26 +188,47 @@ enum Snapshot {
         for (index, name) in names("WEFT_GO").enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(index)) { withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) } }
         }
-        // WEFT_SCROLL_BENCH=600: the river read down so many steps of 100 points — how long each takes to be laid out and drawn, printed.
+        // WEFT_SCROLL_BENCH=600: the river read down so many steps of 100 points — up, if less than nothing — how long each
+        // takes to be laid out and drawn, and how far what shows moved other than it was scrolled, printed.
         if let steps = Int(environment["WEFT_SCROLL_BENCH"] ?? "") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2.5))
                 func scrolls(in view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+                func notes(in view: NSView) -> [NoteTextView] { ((view as? NoteTextView).map { [$0] } ?? []) + view.subviews.flatMap(notes) }
                 guard let river = scrolls(in: window.contentView ?? NSView()).max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }) else { return }
+                // Each note in sight, by its words, and where its top stands.
+                let stands = {
+                    Dictionary(notes(in: river).compactMap { note -> (String, CGFloat)? in
+                        let at = note.convert(note.bounds, to: nil)
+                        return at.maxY > 0 && at.minY < window.frame.height && note.string.count > 12 ? (note.string, at.maxY) : nil
+                    }, uniquingKeysWith: { first, _ in first })
+                }
                 let clock = ContinuousClock()
-                var times: [Double] = []
-                for _ in 0..<steps {
+                var times: [Double] = [], jumps: [Double] = []
+                for _ in 0..<abs(steps) {
+                    let before = stands()
                     let took = clock.measure {
-                        river.contentView.scroll(to: NSPoint(x: river.contentView.bounds.minX, y: river.contentView.bounds.minY + 100))
+                        river.contentView.scroll(to: NSPoint(x: river.contentView.bounds.minX, y: river.contentView.bounds.minY + (steps < 0 ? -100 : 100)))
                         river.reflectScrolledClipView(river.contentView)
                         window.contentView?.layoutSubtreeIfNeeded()
                         window.displayIfNeeded()
-                        RunLoop.main.run(until: Date().addingTimeInterval(0.001))
                     }
                     times.append(Double(took.components.attoseconds) / 1e15 + Double(took.components.seconds) * 1000)
+                    // Time for what comes after a card is drawn — what links to it — to come.
+                    try? await Task.sleep(for: .milliseconds(12))
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    // The lowest in sight before: what is being read, going up.
+                    let after = stands()
+                    if let lowest = before.filter({ after[$0.key] != nil }).min(by: { $0.value < $1.value }), let now = after[lowest.key] {
+                        let jump = abs(Double(now - lowest.value)) - 100
+                        jumps.append(jump)
+                        if abs(jump) > 2 { print("  step \(times.count): \(Int(jump)), \(after.count) in sight, reading \(store.river.topDay ?? "-"), the river \(Int(river.documentView?.frame.height ?? 0)) tall") }
+                    }
                 }
                 let sorted = times.sorted()
                 let at = { (share: Double) in sorted[min(Int(Double(sorted.count) * share), sorted.count - 1)] }
                 print(String(format: "scrolled %d steps to %.0f of %.0f: middling %.1f ms, 90th %.1f, 99th %.1f, worst %.1f; over 16 ms: %d; at %@", steps, river.contentView.bounds.minY, river.documentView?.frame.height ?? 0, at(0.5), at(0.9), at(0.99), sorted.last ?? 0, times.filter { $0 > 16 }.count, store.river.topDay ?? "-"))
+                print("jumped: \(jumps.filter { abs($0) > 2 }.count) of \(jumps.count): \(jumps.filter { abs($0) > 2 }.prefix(40).map { Int($0) })")
             }
         }
         // WEFT_MOVE=1: the river picker, as ⇧⌘M brings it, for the card chosen.
@@ -238,7 +259,7 @@ enum Snapshot {
         if let page = environment["WEFT_MENTIONS"], let found = store.resolve(page), found.exists { DispatchQueue.main.async { store.openMentions(of: found.path) } }
         // WEFT_FIND="words": the find bar, looking for them; WEFT_FIND_STEPS=2, gone on so many times.
         if let words = environment["WEFT_FIND"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 store.finding.show()
                 store.finding.typed = words
                 for _ in 0..<(Int(environment["WEFT_FIND_STEPS"] ?? "") ?? 0) { store.finding.step() }

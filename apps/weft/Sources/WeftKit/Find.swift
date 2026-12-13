@@ -84,7 +84,12 @@ public final class RiverFind {
             return
         }
         hits = store.river.all.flatMap { card in Marks.find([words], in: text(of: card, in: store)).map { (card.id, $0) } }
-        current = hits.isEmpty ? nil : 0
+        // From the first — or, in the timeline, the last of them up to the day being read: the nearest behind.
+        let river = store.river
+        let place = river.isTimeline ? river.placeRead?.card : nil
+        let reading = river.all.firstIndex { $0.id == place }
+        let until = reading.map { Set(river.all[...$0].map(\.id)) }
+        current = hits.isEmpty ? nil : until.flatMap { until in hits.lastIndex { until.contains($0.card) } } ?? 0
         go()
     }
 

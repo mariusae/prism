@@ -2,9 +2,9 @@ import Foundation
 import Prism
 import SwiftUI
 
-/// The days, one after another: today at the top, and under it every day
-/// with something written in it, back to the first. Each is the day's own
-/// note, written in where it stands. A river like any other as far as the
+/// The days, one after another, as they came: every day with something
+/// written in it, from the first down to today, and those to come under it.
+/// It opens on today. Each is the day's own note, written in where it stands. A river like any other as far as the
 /// lists and the keys go — a query's, `rivers/Timeline.md` — but drawn as
 /// a journal is, with no frames, and nothing in it folded or closed.
 ///
@@ -19,26 +19,19 @@ enum Timeline {
         var gap = 0
     }
 
-    /// The days shown, the latest first, of those `written`: today always,
-    /// and those `asked` for though there is nothing in them yet. Those after
-    /// today only when they are asked to be shown (`upcoming`), or asked for by name.
-    static func days(written: some Sequence<String>, asked: Set<String>, today: String, upcoming: Bool) -> (days: [Day], later: Int) {
+    /// The days shown, in their order, of those `written`: today always, and
+    /// those `asked` for though there is nothing in them yet.
+    static func days(written: some Sequence<String>, asked: Set<String>, today: String) -> [Day] {
         // A day's name sorts as its date does.
-        let written = Set(written)
-        let later = written.filter { $0 > today }
-        var names = written.union(asked)
-        names.insert(today)
-        if !upcoming { names.subtract(later.subtracting(asked)) }
-        let ordered = names.filter { Days.date($0) != nil }.sorted(by: >)
+        let ordered = Set(written).union(asked).union([today]).filter { Days.date($0) != nil }.sorted()
         let calendar = Calendar(identifier: .gregorian)
         let dates = ordered.map { Days.date($0) ?? .distantPast }
-        let days = ordered.indices.map { index in
+        return ordered.indices.map { index in
             let next = index + 1
             guard next < dates.count else { return Day(name: ordered[index]) }
-            let apart = calendar.dateComponents([.day], from: dates[next], to: dates[index]).day ?? 1
+            let apart = calendar.dateComponents([.day], from: dates[index], to: dates[next]).day ?? 1
             return Day(name: ordered[index], gap: max(apart - 1, 0))
         }
-        return (days, later.count)
     }
 
     /// A stretch of days with nothing in them, in words: "3 days", "2 months".
@@ -81,7 +74,7 @@ extension GraphStore {
             _ = try? engine.saveRiver(name: Self.timelineRiver, river: SavedRiver(cards: [], query: Self.timelineQuery, placed: [], folded: [], pinned: [], opened: [], hidden: [], icon: "calendar.day.timeline.left", color: nil, place: nil))
             refreshSavedRivers()
         }
-        // Another day since: today's is at its head.
+        // Another day since: today's is in it.
         for river in rivers where river.isTimeline { find(for: river) }
     }
 
@@ -123,31 +116,6 @@ struct DayGap: View {
     }
 
     private var line: some View { Rectangle().fill(Color.inkRule).frame(height: 1) }
-}
-
-/// Over today: the days after it that have something in them, shown or put away.
-struct UpcomingDays: View {
-    let store: GraphStore
-    let river: River
-
-    var body: some View {
-        Button {
-            withAnimation(.snappy(duration: 0.28)) { river.showsUpcoming.toggle(); store.find(for: river) }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).rotationEffect(.degrees(river.showsUpcoming ? 90 : 0))
-                Text("Upcoming").fontWeight(.medium)
-                Text("\(river.upcoming)").monospacedDigit().foregroundStyle(Color.inkFaint)
-                Spacer(minLength: 0)
-            }
-            .font(TextSettings.font(12.5, role: .label))
-            .foregroundStyle(Color.inkSecondary)
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(river.showsUpcoming ? "Shown" : "Hidden")
-    }
 }
 
 // MARK: Drawn
@@ -193,6 +161,13 @@ extension River {
     func isNear(_ id: Card.ID) -> Bool {
         guard let topDay, let here = found.firstIndex(where: { $0.path == Timeline.path(of: topDay) }), let there = found.firstIndex(where: { $0.id == id }) else { return false }
         return abs(here - there) <= 1
+    }
+
+    /// Where the timeline is to be shown from: where it was being read, or else today.
+    var placeRead: (card: Card.ID, into: CGFloat)? {
+        if let place = scrolled, let card = card(spot: place.spot) { return (card.id, CGFloat(place.offset)) }
+        let today = Timeline.path(of: Days.name(Date()))
+        return found.first { $0.path == today }.map { ($0.id, 0) }
     }
 
     /// The day the calendar opens at: the one being read in the timeline; elsewhere, today.

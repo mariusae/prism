@@ -23,7 +23,7 @@ final class RiverScroll {
         if frame.minY <= top + 0.5, frame.maxY > top {
             let place = River.ScrollPlace(spot: card.spot, offset: Double(top - frame.minY))
             if river.scrolled != place { river.scrolled = place }
-        } else if river.all.first?.id == card.id, frame.minY > top {
+        } else if !river.isTimeline, river.all.first?.id == card.id, frame.minY > top {
             // Above the first card: the river's very top.
             if river.scrolled != nil { river.scrolled = nil }
         }
@@ -36,20 +36,19 @@ final class RiverScroll {
     /// between here and there have only a guess at their heights until they are
     /// drawn, so a jump over many comes down somewhere near: it is looked at
     /// again, and put right, until the card stands where it should.
-    func land(on id: Card.ID, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, near: Bool, first: Bool) {
+    func land(on id: Card.ID, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, near: Bool, done: @escaping () -> Void = {}) {
         landings += 1
         let landing = landings
-        // The first of them: the river's very top, with what is over it.
-        if first { return withAnimation(near ? .snappy(duration: 0.24) : nil) { position.wrappedValue.scrollTo(edge: .top) } }
         if near { withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(id, anchor: .top) } } else { proxy.scrollTo(id, anchor: .top) }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(near ? 280 : 40))
             var still = 0
             for _ in 0..<16 {
-                guard let self, self.landings == landing else { return }
+                guard let self, self.landings == landing else { return done() }
                 if let stands = self.tops[id], abs(stands - top) <= 1 {
                     // Where it should be, twice over: nothing above it is moving any more.
                     still += 1
+                    if still == 1 { done() }
                     if still > 2 { return }
                 } else if let stands = self.tops[id] {
                     still = 0
@@ -61,6 +60,23 @@ final class RiverScroll {
                 }
                 try? await Task.sleep(for: .milliseconds(40))
             }
+            done()
+        }
+    }
+
+    /// Scrolled by hand: where it was going no longer matters.
+    func letGo() { landings += 1 }
+
+    /// The timeline, shown: on today, or where it was being read.
+    func openDays(_ river: River, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, done: @escaping () -> Void) {
+        guard let place = river.placeRead else {
+            restoring = false
+            return done()
+        }
+        restoring = true
+        land(on: place.card, proxy: proxy, position: position, top: top - place.into, near: false) { [weak self] in
+            self?.restoring = false
+            done()
         }
     }
 

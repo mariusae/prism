@@ -114,7 +114,7 @@ struct PhoneCard: View {
     @State private var stampsDay = false
     /// The link on the web whose card is shown.
     @State private var linkShown: PhoneLink?
-    @State private var backlinks: [Source] = []
+    @State private var backlinks: [CardFoot.Source] = []
     @State private var tags: [String] = []
     @FocusState private var titleFocused: Bool
     @Environment(\.cardCarry) private var carrying
@@ -126,23 +126,10 @@ struct PhoneCard: View {
         _draft = State(initialValue: store.draft(path: card.path, title: card.title))
         // As it was when last seen: its height, and what stood at its foot.
         _bodyHeight = State(initialValue: store.cardHeights[card.spot] ?? 24)
-        if let foot = store.cardFeet[Self.footKey(card, in: river)] as? Foot {
+        if let foot = store.knownFoot(of: card, in: river) {
             _backlinks = State(initialValue: foot.backlinks)
             _tags = State(initialValue: foot.tags)
         }
-    }
-
-    private struct Foot {
-        var backlinks: [Source]
-        var tags: [String]
-    }
-
-    private static func footKey(_ card: Card, in river: River) -> String { "\(river.id)|\(card.path)" }
-
-    private struct Source: Hashable {
-        var path: String
-        var title: String
-        var emblem: Emblem
     }
 
     private var isSelected: Bool { river.selected == card.id }
@@ -366,28 +353,10 @@ struct PhoneCard: View {
         }
     }
 
-    private func source(_ path: String) -> Source {
-        let title = store.title(of: path)
-        return Source(path: path, title: title, emblem: store.emblem(path: path, title: title))
-    }
-
     private func refresh() {
-        var seen = Set<String>()
-        backlinks = ((try? store.engine.backlinks(path: card.path)) ?? []).compactMap { link in
-            guard link.source != card.path, seen.insert(link.source).inserted else { return nil }
-            if let here = river.name, GraphStore.riverName(link.source) == here { return nil }
-            // Pinned and the Inbox are marks of a note's own, shown as such: not pages that speak of it.
-            if let held = GraphStore.riverName(link.source), [GraphStore.homeRiver, GraphStore.pinnedRiver, GraphStore.inboxRiver].contains(held) { return nil }
-            return source(link.source)
-        }
-        // Those archived, after the rest.
-        backlinks = backlinks.filter { !store.isArchived($0.path) } + backlinks.filter { store.isArchived($0.path) }
-        tags = (try? store.engine.tagsOf(path: card.path)) ?? []
-        // Today's: what links to it, and after that what was written in it — one line, "On this day".
-        if card.path == "daily/\(Days.name(Date())).md" {
-            backlinks += store.writtenToday().filter { seen.insert($0).inserted }.map(source)
-        }
-        store.cardFeet[Self.footKey(card, in: river)] = Foot(backlinks: backlinks, tags: tags)
+        let foot = store.foot(of: card, in: river)
+        backlinks = foot.backlinks
+        tags = foot.tags
     }
 
     // MARK: Parts
@@ -490,7 +459,7 @@ struct PhoneCard: View {
                     }
                     // A link alone on its row, shown as its card.
                     if block.info == EditorBlock.card {
-                        return AnyView(LinkCardBlock(store: store, source: block.source, open: { follow($0) }, showAsLink: block.showAsLink))
+                        return AnyView(LinkCardBlock(store: store, source: block.source, open: { follow($0) }, showAsLink: block.showAsLink, resized: block.resized))
                     }
                     guard block.info == "query" else { return nil }
                     return AnyView(PhoneQuery(store: store, source: block.source, this: draft.ownName) { page in

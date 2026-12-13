@@ -26,6 +26,8 @@ struct RiverView: View {
     /// Where the river was read to, kept and gone back to.
     @State private var scroll = RiverScroll()
     @State private var position = ScrollPosition()
+    /// Whether the timeline has been brought to the day it opens on.
+    @State private var placed = false
 
     /// How far into a card its title's line ends.
     private static let titleDepth: CGFloat = 46
@@ -49,9 +51,7 @@ struct RiverView: View {
                     StartPage(store: store, onQuickOpen: onQuickOpen)
                 } else {
                     LazyVStack(spacing: 0) {
-                        if river.isTimeline {
-                            if river.upcoming > 0 { UpcomingDays(store: store, river: river).padding(.leading, Measures.margin).padding(.trailing, Measures.cardTrailing) }
-                        } else if river.query != nil {
+                        if river.query != nil, !river.isTimeline {
                             QueryRiverHeader(store: store, river: river).padding(.bottom, Measures.foldedGap)
                         }
                         ForEach(river.all) { card in
@@ -108,7 +108,9 @@ struct RiverView: View {
                         }
                     }
                     .padding(.horizontal, Measures.riverSides)
-                    .padding(.vertical, Measures.riverEnds)
+                    .padding(.top, Measures.riverEnds)
+                    // Under the last of the days, room for today to stand at the top.
+                    .padding(.bottom, river.isTimeline ? max(sightHeight - 100, Measures.riverEnds) : Measures.riverEnds)
                     .frame(maxWidth: Measures.cardMaxWidth + 2 * Measures.riverSides)
                     .frame(maxWidth: .infinity)
                     .animation(.snappy(duration: 0.28), value: river.all.map(\.id))
@@ -125,9 +127,19 @@ struct RiverView: View {
             // Shown again: back where it was read to. Let go of: remembered.
             .task {
                 try? await Task.sleep(for: .milliseconds(40))
+                if river.isTimeline { return scroll.openDays(river, proxy: proxy, position: $position, top: 0) { placed = true } }
                 scroll.restore(river, proxy: proxy, position: $position)
             }
-            .onScrollPhaseChange { _, phase in if phase == .idle { store.rememberRiversSoon() } }
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { scroll.letGo() }
+                if phase == .idle { store.rememberRiversSoon() }
+            }
+            // Days found since, over what is read: it stays where it is.
+            .onChange(of: river.all.map(\.id)) { _, _ in
+                if river.isTimeline, placed { scroll.openDays(river, proxy: proxy, position: $position, top: 0) {} }
+            }
+            // The days not seen till they stand where they are opened.
+            .opacity(river.isTimeline && !placed ? 0 : 1)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { barDepth = $0; touches.bar = $0 }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { touches.sight = $0 }
             .background(WindowCatcher { touches.window = $0 })
@@ -168,7 +180,7 @@ struct RiverView: View {
             }
             .onChange(of: river.scrollTarget?.tick) { _, _ in
                 guard let target = river.scrollTarget?.card else { return }
-                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 0, near: river.isNear(target), first: river.all.first?.id == target) }
+                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 0, near: river.isNear(target)) }
                 DispatchQueue.main.async {
                     withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(target, anchor: .top) }
                 }

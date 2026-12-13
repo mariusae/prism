@@ -16,6 +16,8 @@ struct LinkCardBlock: View {
     /// Gone to: the page opened, or the address in the browser.
     var open: (EditorLink) -> Void
     var showAsLink: (() -> Void)?
+    /// Tells the editor it is as tall as it was no longer, so that the note makes room for it.
+    var resized: (() -> Void)?
     /// Whether its row is chosen, as a thing: then ringed.
     @Environment(\.editorBlockChosen) private var isChosen
     /// Chooses its row: where there is this, a click chooses it, and two open it.
@@ -68,6 +70,8 @@ struct LinkCardBlock: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { WebCards.shared.look(address) }
+        // What the page is called comes after the card is drawn, the first time: it is taller for it.
+        .onChange(of: [found?.title, found?.detail]) { _, _ in DispatchQueue.main.async { resized?() } }
     }
 
     @ViewBuilder private func page(_ name: String) -> some View {
