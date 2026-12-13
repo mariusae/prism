@@ -1231,8 +1231,9 @@ final class BodyLayoutManager: NSLayoutManager {
     }
 
     /// As bullets, a row's one mark: its box, its number, a ring for the
-    /// tasks under it, or a dot — a halo behind it when the row is folded,
-    /// and before it, pointed at, the chevron that folds it.
+    /// tasks under it, or a dot — with three dots in it when the row is
+    /// folded, as a folded heading's pill has: more is here — and before it,
+    /// pointed at, the chevron that folds it.
     private func drawBullet(of row: BodyLine, in box: CGRect, baseline: CGFloat, origin: CGPoint, number: UInt32?, done: Bool?, bullet: String) {
         let font = theme.body
         let centre = CGPoint(x: bulletCentre(in: box), y: baseline - font.xHeight / 2)
@@ -1247,31 +1248,38 @@ final class BodyLayoutManager: NSLayoutManager {
         let side = (size * 0.95).rounded()
         let square = CGRect(x: centre.x - side / 2, y: baseline - font.capHeight / 2 - side / 2, width: side, height: side)
         if let done {
-            if folded { haloBehind(square.insetBy(dx: -3, dy: -3), round: false) }
-            Self.draw(symbol: done ? "checkmark.square.fill" : "square", in: square, pointSize: side, weight: .regular, colors: done ? tickColors : [theme.secondary])
+            // Folded and done, the dots are where the tick was: the box still filled, its words still struck.
+            let symbol = done ? (folded ? "square.fill" : "checkmark.square.fill") : "square"
+            Self.draw(symbol: symbol, in: square, pointSize: side, weight: .regular, colors: !done ? [theme.secondary] : folded ? [tickColors[1]] : tickColors)
+            if folded { drawMore(at: CGPoint(x: square.midX, y: square.midY), dot: size * 0.15, across: side * 0.62, color: done ? tickColors[0] : theme.secondary) }
         } else if let number {
-            let label = "\(number)\(bullet)" as NSString
+            let label = "\(number)\(folded ? "…" : bullet)" as NSString
             let attributes: [NSAttributedString.Key: Any] = [.font: EditorFont.monospacedDigitSystemFont(ofSize: size * 0.9, weight: .regular), .foregroundColor: theme.secondary]
             let width = label.size(withAttributes: attributes).width
             let at = CGPoint(x: box.maxX - 5 - width, y: baseline - font.ascender * 0.9 - 1)
-            if folded { haloBehind(CGRect(x: at.x - 4, y: centre.y - side / 2 - 2, width: width + 8, height: side + 4), round: false) }
             label.draw(at: at, withAttributes: attributes)
         } else if let progress = progress(under: row) {
             // Boxes under it: how far along they are, a ring in the dot's place.
-            if folded { haloBehind(square.insetBy(dx: -3, dy: -3), round: true) }
-            drawRing(in: square.insetBy(dx: side * 0.14, dy: side * 0.14), fraction: progress, tint: theme.secondary)
+            // Folded, a little larger, with room in it for the dots.
+            let inset = side * (folded ? 0.04 : 0.14)
+            drawRing(in: square.insetBy(dx: inset, dy: inset), fraction: progress, tint: theme.secondary)
+            if folded { drawMore(at: CGPoint(x: square.midX, y: square.midY), dot: size * 0.13, across: side * 0.55, color: theme.secondary) }
+        } else if folded {
+            drawMore(at: centre, dot: size * 0.21, across: side * 0.95, color: theme.secondary)
         } else {
             let dot = max(4.5, (size * 0.3).rounded())
-            if folded { haloBehind(CGRect(x: centre.x - side / 2, y: centre.y - side / 2, width: side, height: side), round: true) }
             theme.secondary.setFill()
             Self.ovalPath(CGRect(x: centre.x - dot / 2, y: centre.y - dot / 2, width: dot, height: dot)).fill()
         }
     }
 
-    /// The soft ground a folded row's mark stands on.
-    private func haloBehind(_ rect: CGRect, round: Bool) {
-        theme.text.withAlphaComponent(0.11).setFill()
-        (round ? Self.ovalPath(rect) : Self.roundedPath(rect, radius: (rect.height * 0.28).rounded())).fill()
+    /// Three dots in a line, `across` from the first's edge to the last's: rows are folded away here.
+    private func drawMore(at centre: CGPoint, dot: CGFloat, across: CGFloat, color: EditorColor) {
+        color.setFill()
+        let step = (across - dot) / 2
+        for place in -1...1 {
+            Self.ovalPath(CGRect(x: centre.x + CGFloat(place) * step - dot / 2, y: centre.y - dot / 2, width: dot, height: dot)).fill()
+        }
     }
 
     /// A small chevron, as a disclosure's: to the right when the row is folded, down when open.
@@ -1386,7 +1394,7 @@ final class BodyLayoutManager: NSLayoutManager {
     /// its last line, on the middle of their capitals.
     func foldPill(ofRow index: Int) -> CGRect? {
         // Bike shows a folded row by its dark handle, and no pill — but a paragraph, as prose, has no handle.
-        // As bullets, a row's mark has a halo when folded: a row with no mark — a heading — has the pill.
+        // As bullets, a row's mark has three dots in it when folded: a row with no mark — a heading — has the pill.
         var unmarked = true
         if lines.indices.contains(index), case .item = lines[index].kind { unmarked = false }
         guard lines.indices.contains(index), Self.drawsFoldPills || theme.marks == .dots || (theme.marks == .bullets && unmarked) || !hasHandle(lines[index]), lines[index].isFolded, let storage = textStorage else { return nil }

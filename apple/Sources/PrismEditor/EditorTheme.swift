@@ -306,7 +306,7 @@ public enum EditorMarks: Sendable {
     case dots
     /// One mark to a row, and no more: a dot, a task's box, a number, or —
     /// tasks under it — a ring, in the step before its words. A row folded
-    /// has a soft halo behind its mark; pointed at, a row with rows under
+    /// has three dots in its mark; pointed at, a row with rows under
     /// it shows a small chevron before its mark, to fold or unfold it.
     case bullets
 }
