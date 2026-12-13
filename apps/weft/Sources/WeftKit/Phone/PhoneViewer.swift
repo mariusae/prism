@@ -56,6 +56,7 @@ private struct PhoneViewerPages: View {
                 button("magnifyingglass", "Find") { model.isFinding = true }
                 button("highlighter", "Highlight the words chosen, into \u{201C}\(model.viewing.title)\u{201D}") { highlight() }.disabled(!model.hasSelection)
             }
+            if model.canKeep { button("square.and.arrow.down", "Keep in \u{201C}\(model.viewing.title)\u{201D}") { model.keep() }.disabled(model.isKeeping) }
             if let picture = model.picture, let file = Pictures.file(at: picture.address, in: store) {
                 button("square.and.arrow.up", "Share") { PictureViewer.share(file) }
             }

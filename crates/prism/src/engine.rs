@@ -594,6 +594,11 @@ impl Engine {
         Ok(self.pictures().read(asset, words)?)
     }
 
+    /// The PDFs with every word typed, best first, each under a page that shows it.
+    pub fn search_papers(&self, db: &prism_index::rusqlite::Connection, typed: &str, limit: usize) -> Result<Vec<prism_index::Hit>> {
+        Ok(self.pictures().papers(db, typed, limit)?)
+    }
+
     /// The words a picture was read to say, once it has been read.
     pub fn picture_words(&self, asset: &str) -> Result<Option<String>> {
         Ok(self.pictures().words(asset)?)

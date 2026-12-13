@@ -370,6 +370,15 @@ fn a_page_is_found_by_what_its_pictures_say() {
     assert_eq!(a.search(&db, "espresso", 5).unwrap()[1].title, "Trip");
     assert_eq!(found(&a.index_showing_private().unwrap(), "nero").iter().map(|hit| hit.0.as_str()).collect::<Vec<_>>(), ["notes/secret.md", "notes/trip.md"]);
     assert!(found(&db, "trip").iter().all(|hit| hit.0 == "notes/trip.md") && found(&db, "nothing").is_empty());
+    // A PDF a page shows is read as a picture is, and found on its own, too — under a page that may be seen.
+    a.write("notes/study.md", "# Study\n\n- ![](assets/paper.pdf)\n").unwrap();
+    a.settle();
+    assert_eq!(a.pictures_unread(10).unwrap(), ["assets/paper.pdf"]);
+    a.set_picture_words("assets/paper.pdf", "On espresso and sleep").unwrap();
+    let papers = a.search_papers(&db, "espresso sle", 5).unwrap();
+    assert_eq!(papers.iter().map(|hit| (hit.path.as_str(), hit.asset.as_deref())).collect::<Vec<_>>(), [("notes/study.md", Some("assets/paper.pdf"))]);
+    assert!(a.search_papers(&db, "nero", 5).unwrap().is_empty(), "a picture is no PDF");
+    assert_eq!(a.search(&db, "espresso", 5).unwrap().iter().filter(|hit| hit.asset.as_deref() == Some("assets/paper.pdf")).count(), 1);
     // Read again, it says what it says now.
     a.set_picture_words("assets/receipt.png", "Tea").unwrap();
     assert!(found(&db, "nero").is_empty() && found(&db, "tea").len() == 1);

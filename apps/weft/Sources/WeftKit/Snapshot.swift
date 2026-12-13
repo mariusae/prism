@@ -190,12 +190,12 @@ enum Snapshot {
                 if let id = store.river.selected ?? store.river.cards.first?.id { store.movingCards = .init(ids: [id], river: store.river) }
             }
         }
-        // WEFT_VIEW=Title: what that card's first line of pictures shows, looked at; WEFT_VIEW_FIND="words", found in it.
+        // WEFT_VIEW=Title: what that card's first line of pictures shows, looked at; WEFT_VIEW_FIND="words", found in it; WEFT_VIEW_SOUGHT="words", opened where it says them.
         if let title = environment["WEFT_VIEW"], let card = store.river.cards.first(where: { $0.title == title }) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 let lines = (store.text(of: card.path) ?? "").components(separatedBy: "\n")
                 guard let pictures = lines.lazy.compactMap({ EditorPicture.all(line: $0.replacingOccurrences(of: "- ", with: "")) }).first else { return }
-                store.look(at: pictures, in: card.path, title: title)
+                store.look(at: pictures, in: card.path, title: title, finding: environment["WEFT_VIEW_SOUGHT"])
                 guard let words = environment["WEFT_VIEW_FIND"] else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     let viewer = self.window.flatMap(ViewerKeys.shown(in:)) as? ViewerModel

@@ -381,7 +381,7 @@ struct QuickOpen: View {
             }
             // The pages saying it, after the pages named it.
             let named = Set(pages.map(\.path)).union(open)
-            let hits = ((try? store.engine.search(typed: name, limit: 12)) ?? []).filter { !named.contains($0.path) }
+            let hits = ((try? store.engine.search(typed: name, limit: 12)) ?? []).filter { !named.contains($0.path) && !Papers.isPaper($0.asset ?? "") }
             if !hits.isEmpty {
                 found.append(Section(id: "text", title: "In Text", rows: hits.map { hit in
                     Row(id: "text:\(hit.path)", symbol: "text.magnifyingglass", name: hit.title, snippet: hit.snippet.replacingOccurrences(of: "\n", with: " "), path: hit.path) { store in
@@ -391,6 +391,16 @@ struct QuickOpen: View {
                         river.open(Card(path: hit.path, title: hit.title, lens: .words(words)), after: river.selected)
                         store.rememberRivers()
                     }
+                }))
+            }
+        }
+        if !name.isEmpty {
+            // And the PDFs saying it: each opened where it does.
+            let papers = (try? store.engine.searchPapers(typed: name, limit: 6)) ?? []
+            if !papers.isEmpty {
+                found.append(Section(id: "papers", title: "In PDFs", rows: papers.map { hit in
+                    let file = ((hit.asset ?? "") as NSString).lastPathComponent
+                    return Row(id: "paper:\(hit.asset ?? hit.path)", symbol: "doc.richtext", name: hit.title, detail: file, snippet: hit.snippet, path: hit.path) { $0.look(atPaper: hit, finding: name) }
                 }))
             }
         }

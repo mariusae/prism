@@ -45,6 +45,8 @@ struct StartPage: View {
     @State private var tasks: [TaskInfo] = []
     @State private var names: [PageInfo] = []
     @State private var hits: [SearchHit] = []
+    /// The PDFs saying it.
+    @State private var papers: [SearchHit] = []
     @FocusState private var typing: Bool
 
     private var tag: String? { asked.hasPrefix("#") ? String(asked.dropFirst()).trimmingCharacters(in: .whitespaces) : nil }
@@ -351,13 +353,33 @@ struct StartPage: View {
             }
             .buttonStyle(.plain)
         }
-        let text = hits.filter { hit in !names.contains { $0.path == hit.path } }
+        let text = hits.filter { hit in !names.contains { $0.path == hit.path } && !Papers.isPaper(hit.asset ?? "") }
         if !text.isEmpty {
             Text("IN TEXT").font(.caption.weight(.semibold)).foregroundStyle(Color.inkSecondary).padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 2)
             ForEach(text, id: \.path) { hit in
                 if let page = (try? store.engine.page(path: hit.path)) ?? nil {
                     pageRow(page, snippet: hit.snippet.replacingOccurrences(of: "\n", with: " "))
                 }
+            }
+        }
+        if !papers.isEmpty {
+            Text("IN PDFS").font(.caption.weight(.semibold)).foregroundStyle(Color.inkSecondary).padding(.horizontal, 8).padding(.top, 14).padding(.bottom, 2)
+            ForEach(papers, id: \.asset) { hit in
+                Button { open(paper: hit) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        EmblemView(Emblem(symbol: "doc.richtext"), size: 24, style: .plain, quiet: Color.inkSecondary)
+                            .frame(width: 28)
+                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(hit.title).font(.system(size: 17)).lineLimit(1)
+                            Text(hit.snippet).font(.system(size: 14)).foregroundStyle(Color.inkSecondary).lineLimit(2)
+                        }
+                        Spacer(minLength: 8)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -370,6 +392,7 @@ struct StartPage: View {
         guard !asked.isEmpty else {
             names = []
             hits = []
+            papers = []
             return
         }
         if asksTasks {
@@ -379,10 +402,12 @@ struct StartPage: View {
         if let tag {
             names = tag.isEmpty ? [] : ((try? store.engine.runQuery(body: "tag: \(tag)\nsort: -modified\nlimit: 100", this: nil).pages) ?? [])
             hits = []
+            papers = []
             return
         }
         names = (try? store.engine.complete(typed: asked, limit: 8)) ?? []
         hits = (try? store.engine.search(typed: asked, limit: 12)) ?? []
+        papers = (try? store.engine.searchPapers(typed: asked, limit: 6)) ?? []
     }
 
     private func submit() {
@@ -397,6 +422,13 @@ struct StartPage: View {
     private func open(name: String) {
         withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) }
         done()
+    }
+
+    /// A PDF, where it says what was typed — once this page has gone: two things can't be put over the river at once.
+    private func open(paper hit: SearchHit) {
+        let asked = asked
+        done()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (embedded ? 0.35 : 0.6)) { store.look(atPaper: hit, finding: asked) }
     }
 
     private func open(path: String, title: String?) {

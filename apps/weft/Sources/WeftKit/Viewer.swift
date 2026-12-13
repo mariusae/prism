@@ -156,6 +156,7 @@ private struct ViewerPages: View {
                 button("minus.magnifyingglass", "Smaller (⌘−)") { model.zoom(by: 0.8) }
                 button("plus.magnifyingglass", "Larger (⌘+)") { model.zoom(by: 1.25) }
             }
+            if model.canKeep { ViewerButton(symbol: "square.and.arrow.down", name: "Keep in “\(model.viewing.title)”: there with no web, and on every device") { model.keep() }.disabled(model.isKeeping) }
             if let picture = model.picture {
                 Menu { PictureFileMenu(store: store, picture: picture, copies: !Papers.isPaper(picture.address)) } label: { Image(systemName: "ellipsis").frame(width: 30, height: 28).contentShape(Rectangle()) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()

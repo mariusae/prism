@@ -16,6 +16,8 @@ pub struct Hit {
     /// The text around the first match, the matched words between `[`
     /// and `]`.
     pub snippet: String,
+    /// The picture or PDF that says it, where the page itself does not.
+    pub asset: Option<String>,
 }
 
 impl Index for Search {
@@ -64,7 +66,7 @@ impl Search {
             crate::seen("search.path")
         ))?;
         let hits = statement
-            .query_map(params![query, limit as i64], |r| Ok(Hit { path: r.get(0)?, title: r.get(1)?, snippet: r.get(2)? }))?
+            .query_map(params![query, limit as i64], |r| Ok(Hit { path: r.get(0)?, title: r.get(1)?, snippet: r.get(2)?, asset: None }))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(hits)
     }

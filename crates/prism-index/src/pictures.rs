@@ -1,4 +1,4 @@
-//! What pictures say: the words read in them.
+//! What pictures and PDFs say: the words read in them.
 
 use crate::{search::fts_query, Assets, Hit, Result, Search};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -7,7 +7,8 @@ use std::path::Path;
 
 /// The words in the graph's pictures — a screenshot's text, a
 /// photographed page's, a sign's — so that a page is found by what its
-/// pictures say as by what it says itself.
+/// pictures say as by what it says itself. A PDF is one of them here: it
+/// is shown as a picture is, and has words to be read.
 ///
 /// The words are not this crate's to read: an app reads them, with
 /// whatever its device has for it, and tells them here.
@@ -23,8 +24,8 @@ pub struct Pictures {
     connection: Connection,
 }
 
-/// The files that are pictures with words to read, by how their names end.
-const KINDS: [&str; 10] = ["png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tiff", "tif", "bmp"];
+/// The files with words to read, by how their names end.
+const KINDS: [&str; 11] = ["pdf", "png", "jpg", "jpeg", "heic", "heif", "gif", "webp", "tiff", "tif", "bmp"];
 
 fn is_picture(path: &str) -> bool {
     path.rsplit_once('.').is_some_and(|(_, kind)| KINDS.iter().any(|known| kind.eq_ignore_ascii_case(known)))
@@ -90,6 +91,27 @@ impl Pictures {
         Ok(found)
     }
 
+    /// The PDFs saying every word typed, best first, each once, under the
+    /// first page showing it that `db` may see.
+    pub fn papers(&self, db: &Connection, typed: &str, limit: usize) -> Result<Vec<Hit>> {
+        let Some(query) = fts_query(typed) else { return Ok(Vec::new()) };
+        let mut statement = self.connection.prepare(
+            "SELECT asset, snippet(picture_search, 1, '[', ']', '…', 12) FROM picture_search
+                 WHERE picture_search MATCH ?1 AND lower(asset) LIKE '%.pdf' ORDER BY bm25(picture_search), asset",
+        )?;
+        let mut title = db.prepare_cached("SELECT title FROM notes WHERE path = ?1")?;
+        let mut hits = Vec::new();
+        let mut found = statement.query([query])?;
+        while hits.len() < limit {
+            let Some(row) = found.next()? else { break };
+            let asset: String = row.get(0)?;
+            let Some(shown) = Assets::used_in(db, &asset)?.into_iter().next() else { continue };
+            let Some(title) = title.query_row([&shown.path], |r| r.get(0)).optional()? else { continue };
+            hits.push(Hit { path: shown.path, title, snippet: row.get(1)?, asset: Some(asset) });
+        }
+        Ok(hits)
+    }
+
     /// As [`Search::search`], and after the pages that say the words
     /// themselves, the pages showing a picture that says them: each
     /// once, its snippet the picture's words. `db` is the indices', and
@@ -111,7 +133,7 @@ impl Pictures {
                     continue;
                 }
                 let Some(title) = title.query_row([&shown.path], |r| r.get(0)).optional()? else { continue };
-                hits.push(Hit { path: shown.path, title, snippet: snippet.clone() });
+                hits.push(Hit { path: shown.path, title, snippet: snippet.clone(), asset: Some(asset.clone()) });
             }
         }
         Ok(hits)

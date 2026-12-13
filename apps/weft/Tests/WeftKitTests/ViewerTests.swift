@@ -112,6 +112,54 @@ final class ViewerTests: XCTestCase {
         XCTAssertTrue(model.found.isEmpty)
     }
 
+    func testAPDFIsFoundByItsWordsAndOpenedWhereItSaysThem() async throws {
+        store.engine.settle()
+        _ = await PictureWords.readAll(engine: store.engine, root: store.root)
+        var hits: [SearchHit] = []
+        // The store reads them too, in its own time: whichever was first may still be at it.
+        for _ in 0..<50 where hits.isEmpty {
+            hits = try store.engine.searchPapers(typed: "things add 3", limit: 5)
+            if hits.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        XCTAssertEqual(hits.map(\.path), ["notes/read.md"])
+        XCTAssertEqual(hits.first?.asset, "assets/paper.pdf")
+        let document = try XCTUnwrap(PDFDocument(url: folder.appendingPathComponent("assets/paper.pdf")))
+        // As typed, though the page breaks its lines there; else the page with the most of its words.
+        XCTAssertEqual(ViewerModel.page(saying: "page 2 says", in: document)?.page, 1)
+        XCTAssertEqual(ViewerModel.page(saying: "things 3 small", in: document)?.page, 2)
+        XCTAssertNil(ViewerModel.page(saying: "zebra", in: document))
+    }
+
+    func testAScannedPDFIsReadFromItsPictures() throws {
+        let image = NSImage(size: NSSize(width: 900, height: 600), flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            NSString(string: "Harbour lights at dusk").draw(at: NSPoint(x: 60, y: 300), withAttributes: [.font: NSFont.systemFont(ofSize: 54), .foregroundColor: NSColor.black])
+            return true
+        }
+        let scanned = PDFDocument()
+        scanned.insert(try XCTUnwrap(PDFPage(image: image)), at: 0)
+        let file = folder.appendingPathComponent("scan.pdf")
+        XCTAssertTrue(scanned.write(to: file))
+        XCTAssertTrue(PictureWords.read(file).contains("Harbour"), PictureWords.read(file))
+    }
+
+    func testAPDFOnTheWebIsKeptUnderItsLink() {
+        let web = "https://example.com/a/paper.pdf", kept = "assets/paper.pdf"
+        func keeping(_ text: String) -> String { ReaderHighlights.keeping(kept, in: text, of: web) }
+        XCTAssertEqual(keeping("# N\n\n- [Paper](\(web))\n  - > said\n- After\n"), "# N\n\n- [Paper](\(web))\n  - ![](assets/paper.pdf)\n  - > said\n- After\n")
+        XCTAssertEqual(keeping("# N\n\nSee \(web) and\nmore.\n\nAfter\n"), "# N\n\nSee \(web) and\nmore.\n\n![](assets/paper.pdf)\n\nAfter\n")
+        XCTAssertEqual(keeping("- ![](\(web))\n"), "- ![](assets/paper.pdf)\n")
+        // A link note of a PDF is still one; and nothing is kept twice.
+        let link = keeping("# P\n\n- URL: \(web)\n- Highlights\n  - said\n")
+        XCTAssertEqual(link, "# P\n\n- URL: \(web)\n  - ![](assets/paper.pdf)\n- Highlights\n  - said\n")
+        XCTAssertEqual(ReaderSource.ownAddress(in: link), web)
+        XCTAssertEqual(ReaderHighlights.kept(in: link, of: web), kept)
+        XCTAssertEqual(keeping(link), link)
+        XCTAssertEqual(ReaderHighlights.passages(in: link, of: web), ["said"])
+        XCTAssertEqual(keeping("- nothing here\n"), "- nothing here\n")
+    }
+
     func testAPDFDroppedKeepsItsNameAndItsBytes() throws {
         let file = folder.appendingPathComponent("Good Paper.pdf")
         let bytes = paper(pages: 1)

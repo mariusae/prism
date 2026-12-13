@@ -62,7 +62,7 @@ struct ReaderPanel: View {
                     paper?.retire()
                     paper = ViewerModel(viewing: Viewing(pictures: [EditorPicture(address: source.address)], note: place.path, title: label), store: store)
                 }
-                .overlay(alignment: .bottom) { if inInbox { queueBar } }
+                .overlay(alignment: .bottom) { if inInbox { queueBar(overPaper: true) } }
             } else if let source {
                 ReaderWebView(web: web)
                     .id(ObjectIdentifier(web))
@@ -70,7 +70,7 @@ struct ReaderPanel: View {
                     .task(id: "\(ObjectIdentifier(web).hashValue) \(source.url) \(reading) \(TextSettings.size) \(TextSettings.face.rawValue)") {
                         web.show(source, reading: reading, marks: store.highlights(in: place.path, of: source.address), root: store.root)
                     }
-                    .overlay(alignment: .bottom) { if inInbox { queueBar } }
+                    .overlay(alignment: .bottom) { if inInbox { queueBar(overPaper: false) } }
                     .overlay {
                         if web.isFetching {
                             VStack(spacing: 10) {
@@ -133,6 +133,11 @@ struct ReaderPanel: View {
                     } label: { Image(systemName: reading ? "doc.plaintext.fill" : "doc.plaintext").frame(minWidth: 28, minHeight: 32).contentShape(Rectangle()) }
                         .accessibilityLabel(reading ? "Show the Site" : "Show Its Words Alone")
                 }
+                if source.isPDF, let paper, paper.canKeep {
+                    Button { paper.keep() } label: { Image(systemName: "square.and.arrow.down").frame(minWidth: 28, minHeight: 32).contentShape(Rectangle()) }
+                        .disabled(paper.isKeeping)
+                        .accessibilityLabel("Keep in \u{201C}\(label)\u{201D}")
+                }
                 if source.isOnline {
                     Link(destination: source.url) { Image(systemName: "safari").frame(minWidth: 28, minHeight: 32).contentShape(Rectangle()) }
                         .accessibilityLabel("Open in the Browser")
@@ -155,7 +160,8 @@ struct ReaderPanel: View {
 
     /// A note saved to read: done with it, or put off — and the next in
     /// the queue read, if there is one.
-    private var queueBar: some View {
+    /// Over a PDF's page, white whatever the app is, it has a ground of its own: glass there hides its words.
+    private func queueBar(overPaper: Bool) -> some View {
         HStack(spacing: 18) {
             Menu {
                 ForEach(ReadingQueue.Snooze.allCases, id: \.self) { snooze in
@@ -174,7 +180,8 @@ struct ReaderPanel: View {
         .fixedSize()
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .background { if overPaper { Capsule().fill(Color.inkPaper).shadow(color: .black.opacity(0.25), radius: 8, y: 2) } }
+        .glassEffect(overPaper ? .identity : .regular.interactive(), in: .capsule)
         .padding(.bottom, 18)
     }
 

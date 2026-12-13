@@ -36,6 +36,9 @@ enum Papers {
         return cache
     }()
 
+    /// The largest file kept in a graph: GitHub, where graphs are kept, takes none past 100 MB.
+    nonisolated static let largest = 95 << 20
+
     nonisolated static func isPaper(_ address: String) -> Bool { address.lowercased().hasSuffix(".pdf") }
 
     /// A PDF in the graph, by its path there; `nil` when there is none, or it is on the web.
@@ -48,7 +51,7 @@ enum Papers {
     }
 
     /// A page's size as it is read: turned, if it is turned.
-    static func size(of page: PDFPage) -> CGSize {
+    nonisolated static func size(of page: PDFPage) -> CGSize {
         let size = page.bounds(for: .cropBox).size
         return page.rotation % 180 == 0 ? size : CGSize(width: size.height, height: size.width)
     }

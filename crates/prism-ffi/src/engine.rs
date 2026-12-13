@@ -226,12 +226,18 @@ pub struct NameClash {
     pub paths: Vec<String>,
 }
 
+fn search_hit(hit: prism::index::Hit) -> SearchHit {
+    SearchHit { title: crate::shown_title(&hit.path, hit.title), path: hit.path, snippet: hit.snippet, asset: hit.asset }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SearchHit {
     pub path: String,
     pub title: String,
     /// The text around the match, matched words between `[` and `]`.
     pub snippet: String,
+    /// The picture or PDF that says it (`assets/paper.pdf`), where the page itself does not.
+    pub asset: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -901,8 +907,14 @@ impl PrismEngine {
             .engine
             .search(&self.db(), &typed, limit as usize)?
             .into_iter()
-            .map(|hit| SearchHit { title: crate::shown_title(&hit.path, hit.title), path: hit.path, snippet: hit.snippet })
+            .map(search_hit)
             .collect())
+    }
+
+    /// The PDFs with every word typed, best first, each under a page that
+    /// shows it.
+    pub fn search_papers(&self, typed: String, limit: u32) -> Result<Vec<SearchHit>> {
+        Ok(self.engine.search_papers(&self.db(), &typed, limit as usize)?.into_iter().map(search_hit).collect())
     }
 
     /// The pictures pages show whose words have not been read: at most

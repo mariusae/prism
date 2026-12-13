@@ -1,5 +1,6 @@
 import CryptoKit
 import PDFKit
+import Prism
 import PrismEditor
 import SwiftUI
 #if os(macOS)
@@ -19,6 +20,8 @@ struct Viewing: Identifiable, Equatable {
     var title: String
     /// All there is to read, one at a time; none, for a line of pictures.
     var sources: [ReaderSource] = []
+    /// What to be turned to, and marked: the words it was found by.
+    var finding: String?
 }
 
 extension GraphStore {
@@ -30,8 +33,17 @@ extension GraphStore {
     }
 
     /// Looks at what a line of a note shows, over the river.
-    func look(at pictures: [EditorPicture], in note: String, title: String) {
-        withAnimation(.easeOut(duration: 0.16)) { viewing = Viewing(pictures: pictures, note: note, title: title) }
+    func look(at pictures: [EditorPicture], in note: String, title: String, finding: String? = nil) {
+        withAnimation(.easeOut(duration: 0.16)) { viewing = Viewing(pictures: pictures, note: note, title: title, finding: finding) }
+    }
+
+    /// A PDF found by what it says: its note shown, and it, over the river, where it says it.
+    func look(atPaper hit: SearchHit, finding typed: String) {
+        guard let asset = hit.asset else { return }
+        show(path: hit.path, title: hit.title, after: river.selected)
+        rememberRivers()
+        // Once what it was found in has gone, which closes what is looked at.
+        DispatchQueue.main.async { self.look(at: [EditorPicture(address: asset)], in: hit.path, title: hit.title, finding: typed) }
     }
 }
 
@@ -160,7 +172,8 @@ final class ViewerModel {
         count = document.pageCount
         // A PDF is read down; pictures are turned through — until told otherwise.
         scrolls = UserDefaults.standard.object(forKey: scrollsKey) as? Bool ?? isPaper
-        let at = Carousels.shared.index(for: viewing.pictures, of: count)
+        let sought = viewing.finding.flatMap { Self.page(saying: $0, in: document) }
+        let at = sought?.page ?? Carousels.shared.index(for: viewing.pictures, of: count)
         view.displayMode = scrolls ? .singlePageContinuous : .singlePage
         view.document = document
         state = .ready
@@ -173,6 +186,12 @@ final class ViewerModel {
             self.view.fit()
             self.go(to: at)
             self.takeKeys()
+            if let sought {
+                // Where it is said, marked; and as it was typed, if it is said so: to go on from.
+                for one in sought.marks { one.color = PlatformColor.systemYellow.withAlphaComponent(0.5) }
+                self.view.highlightedSelections = sought.marks
+                if let first = sought.marks.first { self.view.go(to: first) }
+            }
         }
         if isPaper { await markPassages() }
     }
@@ -206,8 +225,12 @@ final class ViewerModel {
 
     func go(to index: Int) {
         guard let document = view.document, let to = document.page(at: min(max(index, 0), document.pageCount - 1)) else { return }
+        #if os(macOS)
         let box = to.bounds(for: .cropBox)
         view.go(to: PDFDestination(page: to, at: CGPoint(x: box.minX, y: box.maxY)))
+        #else
+        view.go(to: to)
+        #endif
     }
 
     private func pageChanged() {
@@ -228,6 +251,29 @@ final class ViewerModel {
     }
 
     // MARK: Found
+
+    /// The page that says what was typed, or the most of its words, and where on it: `nil`, when none says any.
+    static func page(saying typed: String, in document: PDFDocument) -> (page: Int, marks: [PDFSelection])? {
+        let whole = PassageText(typed).words
+        if !whole.isEmpty {
+            let found = document.findString(whole, withOptions: [.caseInsensitive, .diacriticInsensitive])
+            if let first = found.first?.pages.first { return (document.index(for: first), found.filter { $0.pages.first == first }) }
+        }
+        let words = typed.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        var best: (page: Int, words: Int)?
+        for index in 0..<document.pageCount {
+            guard let text = document.page(at: index)?.string else { continue }
+            let said = words.filter { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }.count
+            if said > best?.words ?? 0 { best = (index, said) }
+            if said == words.count { break }
+        }
+        guard let best, let page = document.page(at: best.page), let text = page.string as NSString? else { return nil }
+        let marks = words.compactMap { word -> PDFSelection? in
+            let range = text.range(of: word, options: [.caseInsensitive, .diacriticInsensitive])
+            return range.location == NSNotFound ? nil : page.selection(for: range)
+        }
+        return (best.page, marks)
+    }
 
     private func find() {
         guard let document = view.document, typed.count > 1 else {
@@ -277,6 +323,25 @@ final class ViewerModel {
         #endif
     }
 
+    // MARK: Kept
+
+    /// Whether the PDF shown is on the web alone, and can be kept in the note.
+    var canKeep: Bool {
+        _ = store.indexRevision
+        guard let address = paper?.address, address.hasPrefix("http"), let text = store.text(of: viewing.note), text.contains(address) else { return false }
+        return ReaderHighlights.kept(in: text, of: address) == nil
+    }
+    private(set) var isKeeping = false
+
+    func keep() {
+        guard !isKeeping, canKeep, let address = paper?.address else { return }
+        isKeeping = true
+        Task {
+            if !(await store.keep(paper: address, in: viewing.note)) { refuse() }
+            isKeeping = false
+        }
+    }
+
     // MARK: Highlighted
 
     /// The words chosen, written into the note under the PDF, and marked here.
@@ -301,19 +366,19 @@ final class ViewerModel {
     /// on each page, its spaces and line breaks all one.
     private func markPassages() async {
         guard let document = view.document else { return }
-        for address in Set(owners.map(\.address)) {
-            var left = store.highlights(in: viewing.note, of: address).map(PassageText.init).filter { !$0.words.isEmpty }
-            guard !left.isEmpty else { continue }
-            for index in 0..<document.pageCount where owners.indices.contains(index) && owners[index].address == address {
-                guard !left.isEmpty, !isClosed, let page = document.page(at: index), let text = page.string else { continue }
-                let read = PassageText(text)
-                left.removeAll { passage in
-                    guard let range = read.range(of: passage), let selection = page.selection(for: range) else { return false }
-                    mark(selection)
-                    return true
-                }
-                await Task.yield()
+        // Those of everything the note reads: a PDF kept from the web has its passages under its link there.
+        let passages = Set((owners.map(\.address) + store.sources(path: viewing.note).map(\.address)).flatMap { store.highlights(in: viewing.note, of: $0) })
+        var left = passages.map(PassageText.init).filter { !$0.words.isEmpty }
+        for index in 0..<document.pageCount {
+            guard !left.isEmpty, !isClosed else { return }
+            guard let page = document.page(at: index), let text = page.string else { continue }
+            let read = PassageText(text)
+            left.removeAll { passage in
+                guard let range = read.range(of: passage), let selection = page.selection(for: range) else { return false }
+                mark(selection)
+                return true
             }
+            await Task.yield()
         }
     }
 
@@ -469,5 +534,11 @@ final class ViewerPDFView: PDFView {
 final class ViewerPDFView: PDFView {
     var isZoomed = false
     func fit() { if !isZoomed { autoScales = true } }
+
+    override func layoutSubviews() {
+        // Its pages run under the home indicator: allowed for, it would open that much below a page's top.
+        for case let scroll as UIScrollView in subviews { scroll.contentInsetAdjustmentBehavior = .never }
+        super.layoutSubviews()
+    }
 }
 #endif

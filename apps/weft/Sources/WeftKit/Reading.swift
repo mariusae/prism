@@ -262,6 +262,39 @@ public enum ReaderHighlights {
         lines.insert(indent + "- " + (own ? said : "> " + said), at: place.end)
         return lines.joined(separator: "\n")
     }
+
+    /// Where a PDF on the web that a note links to is kept in the graph: shown in a row right under the link.
+    public static func kept(in text: String, of address: String) -> String? {
+        let lines = text.components(separatedBy: "\n")
+        guard let place = place(in: lines, of: address, own: false) else { return nil }
+        for child in children(of: place, in: lines) where child.words.hasPrefix("![](assets/") && child.words.lowercased().hasSuffix(".pdf)") {
+            return String(child.words.dropFirst(4).dropLast())
+        }
+        return nil
+    }
+
+    /// A note with a PDF it links to on the web kept in the graph, and
+    /// shown: in a row of its own right under the link, or — shown from the
+    /// web already — in its place.
+    public static func keeping(_ path: String, in text: String, of address: String) -> String {
+        var lines = text.components(separatedBy: "\n")
+        guard kept(in: text, of: address) == nil, let place = place(in: lines, of: address, own: false) else { return text }
+        let line = lines[place.line]
+        if let shown = line.range(of: "](\(address))"), let open = line[..<shown.lowerBound].lastIndex(of: "["), open > line.startIndex, line[line.index(before: open)] == "!" {
+            lines[place.line] = line.replacingCharacters(in: shown, with: "](\(path))")
+            return lines.joined(separator: "\n")
+        }
+        let parent = parts(line)
+        if !parent.isItem {
+            var end = place.line + 1
+            while end < lines.count, !lines[end].trimmingCharacters(in: .whitespaces).isEmpty { end += 1 }
+            lines.insert(contentsOf: ["", "![](\(path))"], at: end)
+            return lines.joined(separator: "\n")
+        }
+        let indent = children(of: place, in: lines).first?.indent ?? parent.indent + (parent.indent.contains("\t") ? "\t" : "  ")
+        lines.insert(indent + "- ![](\(path))", at: place.line + 1)
+        return lines.joined(separator: "\n")
+    }
 }
 
 extension GraphStore {
@@ -317,10 +350,29 @@ extension GraphStore {
 
     /// A passage highlighted in a page a note reads, written into the note.
     public func highlight(_ passage: String, of address: String, in path: String) {
+        rewrite(path) { ReaderHighlights.adding(passage, to: $0, of: address) }
+    }
+
+    /// A PDF on the web that a note links to, kept among the graph's files
+    /// and shown under its link: there with no web, and on every device.
+    /// Whether it was.
+    @discardableResult
+    func keep(paper address: String, in path: String) async -> Bool {
+        guard let url = URL(string: address), let data = await Papers.fetched(url), Papers.isPaper(data), data.count < Papers.largest else { return false }
+        // Not twice, if it was asked for twice.
+        guard let text = text(of: path), ReaderHighlights.kept(in: text, of: address) == nil else { return true }
+        let last = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        guard let kept = try? engine.addAsset(name: Papers.isPaper(last) ? last : last + ".pdf", content: data) else { return false }
+        rewrite(path) { ReaderHighlights.keeping(kept, in: $0, of: address) }
+        return true
+    }
+
+    /// A note's file written anew, what is being written in it and all.
+    private func rewrite(_ path: String, _ change: (String) -> String) {
         // What is being written is written first: the file is what is added to.
         openDraft(path: path)?.saveNow()
         guard let text = (try? engine.read(path: path)) ?? nil else { return }
-        let marked = ReaderHighlights.adding(passage, to: text, of: address)
+        let marked = change(text)
         guard marked != text else { return }
         guard (try? engine.write(path: path, content: marked)) != nil else { return }
         // A card of it shows the passage at once, ahead of the engine saying the file changed.
