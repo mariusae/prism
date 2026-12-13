@@ -180,6 +180,7 @@ struct PhoneShell: View {
             .presentationDetents([.medium, .large])
             .presentationBackground(Color.inkPaper)
         }
+        .fullScreenCover(item: Binding(get: { store.viewing }, set: { store.viewing = $0 })) { PhoneViewer(store: store, viewing: $0) }
         // A note's pages read, over the river.
         // Over it on a phone; beside it, where the window is wide (above).
         .sheet(isPresented: Binding(get: { store.river.reading != nil && !isWide }, set: { if !$0, !isWide { store.river.reading = nil } })) {

@@ -481,7 +481,7 @@ struct PhoneCard: View {
                 blockView: { block in
                     // One picture, or several side by side: a carousel.
                     if block.info == EditorBlock.picture, let line = PictureLine(line: block.source) {
-                        return AnyView(PhonePictures(store: store, pictures: line.pictures, room: block.room))
+                        return AnyView(PhonePictures(store: store, pictures: line.pictures, room: block.room, note: card.path, title: draft.title))
                     }
                     // A link alone on its row, shown as its card.
                     if block.info == EditorBlock.card {

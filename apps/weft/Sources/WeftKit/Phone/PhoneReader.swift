@@ -28,6 +28,8 @@ struct ReaderPanel: View {
     /// note; nil, where it fills it anyway.
     var expanded: Binding<Bool>?
     @State private var own: ReaderWeb?
+    /// The PDF read, when that is what is: its pages the app's own to show, so that its words can be highlighted.
+    @State private var paper: ViewerModel?
 
     private var web: ReaderWeb { shared ?? own ?? ReaderWeb.placeholder }
     private var index: Int {
@@ -50,12 +52,24 @@ struct ReaderPanel: View {
         VStack(spacing: 0) {
             bar(sources, source)
             Divider()
-            if let source {
+            if let source, source.isPDF {
+                ZStack {
+                    if let paper { PaperPages(model: paper).id(ObjectIdentifier(paper)) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea(edges: .bottom)
+                .task(id: source.address) {
+                    guard paper?.viewing.pictures.first?.address != source.address else { return }
+                    web.title = nil
+                    paper = ViewerModel(viewing: Viewing(pictures: [EditorPicture(address: source.address)], note: place.path, title: label), store: store)
+                }
+                .overlay(alignment: .bottom) { if inInbox { queueBar } }
+            } else if let source {
                 ReaderWebView(web: web)
                     .id(ObjectIdentifier(web))
                     .ignoresSafeArea(edges: .bottom)
                     .task(id: "\(ObjectIdentifier(web).hashValue) \(source.url) \(reading) \(TextSettings.size) \(TextSettings.face.rawValue)") {
-                        web.show(source, reading: reading && !source.isPDF, marks: store.highlights(in: place.path, of: source.address), root: store.root)
+                        web.show(source, reading: reading, marks: store.highlights(in: place.path, of: source.address), root: store.root)
                     }
                     .overlay(alignment: .bottom) { if inInbox { queueBar } }
                     .overlay {
@@ -103,7 +117,7 @@ struct ReaderPanel: View {
                     .foregroundStyle(Color.inkText)
                     .lineLimit(1)
                 if let source {
-                    Text(source.url.host() ?? source.name)
+                    Text(source.isPDF && (paper?.count ?? 0) > 1 ? "\((paper?.page ?? 0) + 1) of \(paper?.count ?? 0)" : source.url.host() ?? source.name)
                         .font(.caption)
                         .foregroundStyle(Color.inkSecondary)
                         .lineLimit(1)
@@ -178,6 +192,10 @@ struct ReaderPanel: View {
 
     /// The words chosen, marked in the page and written into the note.
     private func highlight(_ source: ReaderSource) {
+        if source.isPDF {
+            paper?.highlight()
+            return
+        }
         web.highlight { passage in
             guard !passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             store.highlight(passage, of: source.address, in: place.path)

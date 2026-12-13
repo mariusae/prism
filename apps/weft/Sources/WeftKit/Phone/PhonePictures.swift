@@ -14,11 +14,16 @@ struct PhonePictures: View {
     let store: GraphStore
     let pictures: [EditorPicture]
     var room: CGFloat
+    /// The note they are in, by its path: where what is highlighted in a PDF goes.
+    var note: String?
+    var title: String
 
-    init(store: GraphStore, pictures: [EditorPicture], room: CGFloat) {
+    init(store: GraphStore, pictures: [EditorPicture], room: CGFloat, note: String? = nil, title: String = "") {
         self.store = store
         self.pictures = pictures
         self.room = room
+        self.note = note
+        self.title = title
     }
 
     var body: some View {
@@ -124,7 +129,12 @@ struct PhonePictures: View {
     // MARK: Looked at, copied, shared
 
     /// The pictures over the app, in Quick Look, from one of them: to zoom into and share.
+    /// With a PDF among them, in the app's own viewer, where its words can be highlighted.
     private func look(at picture: EditorPicture) {
+        if let note, pictures.contains(where: { Papers.isPaper($0.address) }) {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            return store.look(at: pictures, in: note, title: title)
+        }
         let kept = pictures.filter { file($0) != nil }
         guard !kept.isEmpty else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
