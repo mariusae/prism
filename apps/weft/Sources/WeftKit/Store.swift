@@ -2589,11 +2589,14 @@ public final class PageDraft {
         setField(key, values: editor.isMarked(key: key) ? [] : ["true"])
     }
 
-    /// The note's checklist, if it holds one: its boxes ticked, of all.
+    /// The note's checklist, if it holds one: its boxes ticked, of all — folded away or not.
     public var checklist: (done: Int, total: Int)? {
         _ = revision
         var (done, total) = (0, 0)
         for line in editor.layout().lines {
+            // Those folded away under a row are the note's all the same.
+            total += Int(line.hiddenTasks)
+            done += Int(line.hiddenDone)
             guard case .item(_, let ticked, _) = line.kind, let ticked else { continue }
             total += 1
             if ticked { done += 1 }
