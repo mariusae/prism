@@ -72,7 +72,7 @@ public final class RiverFind {
     /// The text each card shows: what it shows of its note, or the note.
     private func text(of card: Card, in store: GraphStore) -> String {
         let draft = store.draft(path: card.path, title: card.title)
-        return (draft.view(of: card) ?? draft.editor).text()
+        return (draft.view(of: card) ?? draft.editor).shownText { store.linkLabel($0) }
     }
 
     func search() {

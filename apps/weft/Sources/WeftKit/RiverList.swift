@@ -9,7 +9,7 @@ enum SidebarPlace: Hashable {
 }
 
 extension GraphStore {
-    static let firstRivers = [homeRiver, todayRiver, inboxRiver, pinnedRiver]
+    static let firstRivers = [homeRiver, todayRiver, timelineRiver, inboxRiver, pinnedRiver]
 
     /// The rivers saved, other than Inbox and Pinned, in the sidebar's order.
     var otherSavedRivers: [SavedRiverInfo] { savedRivers.filter { !Self.firstRivers.contains($0.name) } }
@@ -21,8 +21,9 @@ extension GraphStore {
     }
 
     /// The rivers saved, as ⌘1 to ⌘9 choose them: Inbox, Pinned, then the rest in order.
+    /// Not the timeline, which has a key of its own, ⌘Y: the others keep their numbers.
     var numberedRivers: [String] {
-        Self.firstRivers.filter { name in savedRivers.contains { $0.name == name } } + otherSavedRivers.map(\.name)
+        Self.firstRivers.filter { name in name != Self.timelineRiver && savedRivers.contains { $0.name == name } } + otherSavedRivers.map(\.name)
     }
 
     /// Every place in the sidebar, top to bottom: what ⇧⌘[ and ⇧⌘] step through.

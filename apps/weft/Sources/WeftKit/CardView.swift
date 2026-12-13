@@ -55,12 +55,14 @@ struct CardView: View {
 
     /// Its icon — or, holding a checklist and given none, how far along that is.
     private var emblem: Emblem {
-        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay ? "calendar" : nil, letter: false, progress: draft.checklist)
+        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay && !river.isTimeline ? "calendar" : nil, letter: false, progress: draft.checklist)
     }
     private var isSelected: Bool { river.selected == card.id }
     private var isWriting: Bool { river.writing == card.id }
     private var isDay: Bool { card.path.hasPrefix("daily/") || card.path.hasPrefix("weekly/") }
     private var showsActions: Bool { isHovered || isSelected }
+    /// The day this is, where it is one of the timeline's.
+    private var timelineDay: String? { river.isTimeline ? Timeline.day(of: card.path) : nil }
     private var titleFont: Font { TextSettings.font(TextSettings.titleSize, weight: .semibold, role: .display) }
 
     var body: some View {
@@ -145,12 +147,7 @@ struct CardView: View {
         }
         .padding(.bottom, card.folded ? 11 : 14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Measures.cardRadius, style: .continuous).fill(card.folded ? Color.inkPaper : Color.inkCard))
-        .overlay(
-            RoundedRectangle(cornerRadius: Measures.cardRadius, style: .continuous)
-                .strokeBorder(isSelected ? Color.inkAccent.opacity(0.5) : Color.inkRule, lineWidth: 1)
-        )
-        .shadow(color: .black.opacity(card.folded ? 0.02 : 0.045), radius: card.folded ? 4 : 10, y: card.folded ? 1 : 3)
+        .modifier(CardFrame(isFolded: card.folded, isSelected: isSelected, isBare: river.isTimeline))
         .contentShape(Rectangle())
         .onTapGesture { river.selected = card.id }
         .onHover { isHovered = $0 }
@@ -159,7 +156,7 @@ struct CardView: View {
         .modifier(CardSwipe(
             leading: draft.exists ? [.inbox(store, path: card.path, title: draft.title)] : [],
             trailing: SwipeAction.away(store, card: card, draft: draft, in: river),
-            enabled: !isRenaming
+            enabled: !isRenaming && !river.isTimeline
         ))
         .task(id: store.indexRevision) { refresh() }
         .onChange(of: bodyHeight) { _, height in store.cardHeights[card.spot] = height }
@@ -406,6 +403,9 @@ struct CardView: View {
                     // The icon hangs in the margin, beside the title: every card's words start at one edge.
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         hanging(size: TextSettings.titleSize)
+                        if let day = timelineDay {
+                            DayHeading(day: day, font: titleFont).onTapGesture { river.selected = card.id }
+                        } else {
                         Text(emblem.caption(draft.title))
                             .font(titleFont)
                             .italic(!draft.exists)
@@ -414,6 +414,7 @@ struct CardView: View {
                             .onTapGesture(count: 2) { if !isDay { startRenaming() } }
                             .onTapGesture { fold() }
                             .help("Click to fold, double-click to rename")
+                        }
                     }
                     .padding(.leading, hangs)
                     if store.isPinned(card.path) {
@@ -465,7 +466,7 @@ struct CardView: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("More")
-            CardButton("xmark", help: "Close (⌘W)") { withAnimation(.snappy(duration: 0.28)) { close() } }
+            if !river.isTimeline { CardButton("xmark", help: "Close (⌘W)") { withAnimation(.snappy(duration: 0.28)) { close() } } }
         }
         .opacity(showsActions ? 1 : 0)
         .animation(.easeOut(duration: 0.12), value: showsActions)
@@ -686,7 +687,7 @@ struct CardView: View {
         if draft.exists, !isDay {
             Button(store.isPinned(card.path) ? "Unpin" : "Pin", systemImage: store.isPinned(card.path) ? "pin.slash" : "pin") { store.togglePinned(path: card.path, title: draft.title) }
         }
-        Button(card.folded ? "Unfold" : "Fold", systemImage: card.folded ? "chevron.down" : "chevron.right") { fold() }
+        if !river.isTimeline { Button(card.folded ? "Unfold" : "Fold", systemImage: card.folded ? "chevron.down" : "chevron.right") { fold() } }
         Divider()
         if !isDay { Button("Rename…", systemImage: "character.cursor.ibeam") { startRenaming() } }
         if draft.exists { Button("Icon and Colour…", systemImage: "paintpalette") { choosesLook = true } }
@@ -698,7 +699,11 @@ struct CardView: View {
         if draft.exists {
             Button(store.isArchived(card.path) ? "Unarchive" : "Archive", systemImage: store.isArchived(card.path) ? "archivebox.fill" : "archivebox") { withAnimation(.snappy(duration: 0.2)) { store.toggleArchived(path: card.path, title: draft.title, closing: card.id, in: river) } }
         }
-        Button("Close", systemImage: "xmark") { close() }
+        if river.isTimeline {
+            Button("Open in Home", systemImage: "house") { store.openInHome(card) }
+        } else {
+            Button("Close", systemImage: "xmark") { close() }
+        }
         if draft.exists {
             Button("Delete Note", systemImage: "trash", role: .destructive) { withAnimation(.snappy(duration: 0.28)) { store.delete(card.id, in: river) } }
         }
@@ -734,6 +739,8 @@ struct CardView: View {
 
     /// The day before or after a day's card, opened just after it.
     private func step(_ days: Int) {
+        // In the timeline, the day with something in it before or after.
+        if river.isTimeline { return withAnimation(.snappy(duration: 0.28)) { river.step(from: card.id, days: days) } }
         let name = card.path.replacingOccurrences(of: "daily/", with: "").replacingOccurrences(of: ".md", with: "")
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)

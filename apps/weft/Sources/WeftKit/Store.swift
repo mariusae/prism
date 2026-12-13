@@ -19,7 +19,7 @@ public final class GraphStore {
     /// A river's emblem, wherever it is shown: its own icon; else Home's,
     /// the Inbox's and Pinned's symbol; else the first letter of its name.
     public static func riverEmblem(name: String?, title: String, icon: String?, color: String?) -> Emblem {
-        let symbol = name == homeRiver ? "house" : name == todayRiver ? "sun.max" : name == inboxRiver ? "tray" : name == pinnedRiver ? "pin" : nil
+        let symbol = name == homeRiver ? "house" : name == todayRiver ? "sun.max" : name == inboxRiver ? "tray" : name == pinnedRiver ? "pin" : name == timelineRiver ? "calendar.day.timeline.left" : nil
         if icon == nil, let symbol { return Emblem(symbol: symbol, color: EmblemColor(named: color)) }
         return Emblem(title: title, icon: icon, color: color)
     }
@@ -996,7 +996,7 @@ public final class GraphStore {
         let saved = savedRivers.map(\.name)
         let names = saved + rivers.compactMap(\.name).filter { !saved.contains($0) }
         // Home, Inbox and Pinned last: places a note is kept for a while, not where it belongs.
-        let kept = [Self.homeRiver, Self.todayRiver, Self.inboxRiver, Self.pinnedRiver]
+        let kept = [Self.homeRiver, Self.todayRiver, Self.timelineRiver, Self.inboxRiver, Self.pinnedRiver]
         let ordered = names.filter { !kept.contains($0) } + names.filter { kept.contains($0) }
         return ordered.first { isIn($0, path: path) }
     }
@@ -1050,6 +1050,8 @@ public final class GraphStore {
             again += 1
         }
         let path = "notes/\(name).md"
+        // Not among the days: at Home.
+        if river.isTimeline { goHome() }
         // Words given it — dictated — are its first row, and it is not opened to be written in.
         let said = words.map { $0.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
         // Or it is written already — pasted — and is as it was written.
@@ -1271,6 +1273,7 @@ public final class GraphStore {
             return made
         }
         known[river.id] = river.signature
+        if river.isTimeline { findDays(for: river) }
         // In place of a river with nothing in it, rather than beside it.
         if self.river.cards.isEmpty, self.river.name == nil { rivers[currentRiver] = river } else {
             rivers.append(river)
@@ -1285,6 +1288,7 @@ public final class GraphStore {
     /// Runs a query river's query, and gives it what was found.
     public func find(for river: River) {
         guard let query = river.query else { return }
+        if river.isTimeline { return findDays(for: river) }
         let outcome = try? engine.runQuery(body: Self.limited(query), this: nil)
         river.take(found: (outcome?.pages ?? []).map { ($0.path, $0.title) }, total: Int(outcome?.total ?? 0), linkingTo: river.mentions ?? linkedTo(by: query))
     }
@@ -1476,7 +1480,8 @@ public final class GraphStore {
 
     /// Closes a card — or, of what a query found, takes it out of the river.
     public func close(_ id: Card.ID, in river: River) {
-        guard let card = river.card(id) else { return }
+        // A day is not closed: it is where it is.
+        guard let card = river.card(id), !river.isTimeline else { return }
         let before = stood(river)
         let found = river.isFound(id)
         let draft = draft(path: card.path, title: card.title)
@@ -1832,6 +1837,70 @@ public final class River: Identifiable {
     /// is left is not a stretch of nothing. Moved each time.
     public var settleTarget: (card: Card.ID, tick: Int)?
 
+    // The timeline's own (see `Timeline`).
+
+    /// Whether this is the days, one after another. By what it asks as well
+    /// as its name: a river of that name made by hand is only a river.
+    public var isTimeline: Bool { name == GraphStore.timelineRiver && query == GraphStore.timelineQuery }
+    /// Days asked for that have nothing in them yet — picked in the calendar — shown all the same.
+    @ObservationIgnored private var asked: Set<String> = []
+    /// The days after today, shown; and how many have something in them.
+    public var showsUpcoming = false
+    public private(set) var upcoming = 0
+    /// Under each day, how many with nothing in them come before the next.
+    private(set) var gaps: [Card.ID: Int] = [:]
+    /// The day across the top of what shows: what the month over it is read from.
+    var topDay: String?
+    /// The same, as it is found out: `topDay` a moment before it is said.
+    @ObservationIgnored var readingDay: String?
+    /// Whether it is scrolled to its very top.
+    @ObservationIgnored var atTop = true
+    /// Where a card that is no day's is opened.
+    @ObservationIgnored var elsewhere: ((Card) -> Void)?
+    /// The days with something in them, as last found.
+    @ObservationIgnored private var written: [String] = []
+
+    /// Takes the days found, each a card, open. One being written in stays
+    /// though its words are all taken out: not gone from under the caret.
+    func take(days: [String], today: String = Days.name(Date())) {
+        written = days
+        if let id = writing, let day = card(id).flatMap({ Timeline.day(of: $0.path) }) { asked.insert(day) }
+        let (shown, later) = Timeline.days(written: days, asked: asked, today: today, upcoming: showsUpcoming)
+        if upcoming != later { upcoming = later }
+        var between: [Card.ID: Int] = [:]
+        let cards = shown.map { day in
+            let path = Timeline.path(of: day.name)
+            var card = Card(path: path, title: day.name)
+            if let old = found.first(where: { $0.id == foundIDs[path] }) { card = old }
+            card.id = foundIDs[path] ?? card.id
+            foundIDs[path] = card.id
+            card.folded = false
+            between[card.id] = day.gap
+            return card
+        }
+        if found.map(\.id) != cards.map(\.id) { found = cards }
+        if gaps != between { gaps = between }
+        if atTop { scrolledTo(0) }
+        foundTotal = cards.count
+    }
+
+    /// A day gone to: where it stands, or put there.
+    private func open(day: String, card: Card, after: Card.ID?) {
+        if !found.contains(where: { $0.path == card.path }) {
+            asked.insert(day)
+            take(days: written)
+        }
+        guard let index = found.firstIndex(where: { $0.path == card.path }) else { return }
+        // By a row of it, or by where it speaks of a page: shown whole here, the same.
+        reveal(found[index].id, from: after)
+    }
+
+    /// The day shown before one, or after it: the next down the timeline, or up.
+    func step(from id: Card.ID, days: Int) {
+        guard let index = found.firstIndex(where: { $0.id == id }), found.indices.contains(index - days) else { return }
+        reveal(found[index - days].id)
+    }
+
     func settle(on id: Card.ID?) {
         guard let id else { return }
         settleTarget = (id, (settleTarget?.tick ?? 0) + 1)
@@ -1967,7 +2036,8 @@ public final class River: Identifiable {
 
     var kept: Kept {
         Kept(id: id, name: name, cards: cards, icon: icon, color: color, query: query, hidden: hidden, opened: Array(opened), mentions: mentions,
-             scrolled: scrolled, selected: selected.flatMap { card($0)?.spot } ?? choosing)
+             // The timeline opens on today.
+             scrolled: isTimeline ? nil : scrolled, selected: isTimeline ? nil : selected.flatMap { card($0)?.spot } ?? choosing)
     }
 
     /// For a river of every page that speaks of one: that page's path. Each
@@ -2067,6 +2137,10 @@ public final class River: Identifiable {
 
     /// Opens a card after another — or scrolls to it, if the page is open already.
     public func open(_ card: Card, after: Card.ID? = nil) {
+        if isTimeline {
+            if let day = Timeline.day(of: card.path) { open(day: day, card: card, after: after) } else { elsewhere?(card) }
+            return
+        }
         if let open = cards.first(where: { $0.spot == card.spot }) {
             reveal(open.id, from: after)
             return
@@ -2115,7 +2189,8 @@ public final class River: Identifiable {
             cards.remove(at: index)
         } else if let index = found.firstIndex(where: { $0.id == id }) {
             // Taken out of what the query finds: kept out, until brought back.
-            hidden.append(found[index].name)
+            if !isTimeline { hidden.append(found[index].name) }
+            if let day = Timeline.day(of: found[index].path) { asked.remove(day) }
             found.remove(at: index)
         }
         // A note being written in stays where it is, whatever else is closed.
@@ -2127,6 +2202,7 @@ public final class River: Identifiable {
     }
 
     public func toggleFold(_ id: Card.ID) {
+        guard !isTimeline else { return }
         let busy = writing != nil && writing != id
         defer { if card(id)?.folded == true, !busy { settle(on: id) } }
         if let index = cards.firstIndex(where: { $0.id == id }) {
@@ -2140,6 +2216,7 @@ public final class River: Identifiable {
     }
 
     public func setAllFolded(_ folded: Bool) {
+        guard !isTimeline else { return }
         for index in cards.indices { cards[index].folded = folded }
         for index in found.indices { found[index].folded = folded }
         opened = folded ? [] : Set(found.map(\.name))
@@ -2150,6 +2227,7 @@ public final class River: Identifiable {
     /// to. One the query found is held by hand from then on — it has been
     /// given a place of its own.
     public func move(_ id: Card.ID, toPlace place: Int) {
+        guard !isTimeline else { return }
         if let index = found.firstIndex(where: { $0.id == id }) { cards.append(found.remove(at: index)) }
         guard let from = cards.firstIndex(where: { $0.id == id }) else { return }
         let to = min(max(place, 0), cards.count - 1)

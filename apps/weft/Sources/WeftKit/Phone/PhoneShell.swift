@@ -301,7 +301,9 @@ struct RiverColumn: View {
                         .padding(.top, 80)
                 } else {
                     LazyVStack(spacing: 0) {
-                        if let query = river.query {
+                        if river.isTimeline {
+                            if river.upcoming > 0 { UpcomingDays(store: store, river: river).padding(.horizontal, Measures.riverSides + 16) }
+                        } else if river.query != nil {
                             Button { store.queryAsk = .edit(river) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(store.emblem(of: river).color?.color ?? Color.inkSecondary)
@@ -319,11 +321,14 @@ struct RiverColumn: View {
                         }
                         ForEach(river.all) { card in
                             PhoneCard(store: store, river: river, card: card)
-                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { scroll.saw(card, at: $0, in: river) }
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: {
+                                    scroll.saw(card, at: $0, in: river)
+                                    river.sawDay(card, at: $0, top: 44)
+                                }
                                 .opacity(state.carry.isCarried(card.id) ? 0.45 : 1)
                                 .environment(\.cardCarry, state.carry)
                                 // The room under it is its own, to be carried over: no gap between two cards is nowhere.
-                                .padding(.bottom, card.folded ? Measures.foldedGap : Measures.cardGap)
+                                .modifier(RoomUnder(card: card, river: river))
                                 // Where it stands, across the river's width: what a carried card is over.
                                 .padding(.horizontal, Measures.riverSides)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PhoneCardMove.room)) } action: { [carry = state.carry] in carry.frames[card.id] = $0 }
@@ -343,6 +348,7 @@ struct RiverColumn: View {
             .onScrollGeometryChange(for: CGPoint.self) { CGPoint(x: $0.contentInsets.top, y: $0.contentOffset.y) } action: { _, at in
                 scroll.offset = at.y
                 scroll.inset = at.x
+                river.scrolledTo(at.y + at.x)
             }
             // Shown again: back where it was read to.
             .task {
@@ -368,16 +374,20 @@ struct RiverColumn: View {
             // Read down past the title: the river's icon, in the corner, stands for it.
             .overlay(alignment: .topLeading) {
                 if isCurrent, pastTitle {
-                    Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
-                        EmblemView(store.emblem(of: river), size: 22, quiet: Color.inkSecondary)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Circle())
+                    HStack(spacing: 8) {
+                        Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
+                            EmblemView(store.emblem(of: river), size: 22, quiet: Color.inkSecondary)
+                                .frame(width: 40, height: 40)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .accessibilityLabel(store.title(of: river))
+                        .accessibilityHint("Shows every river")
+                        // Beside it, over the days: the month being read, and the way back to today.
+                        if river.isTimeline { PhoneMonth(store: store, river: river, overDays: true) }
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel(store.title(of: river))
-                    .accessibilityHint("Shows every river")
-                    .padding(.leading, 14)
+                    .padding(.horizontal, 14)
                     .padding(.top, cornerTop)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     // Placed from the window's top, not under the status bar: beside the clock, where there is room.
@@ -396,6 +406,8 @@ struct RiverColumn: View {
             }
             .onChange(of: river.scrollTarget?.tick) { _, _ in
                 guard let target = river.scrollTarget?.card else { return }
+                // A day, its name clear of the month over it.
+                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 40, near: river.isNear(target), first: river.all.first?.id == target) }
                 // To the top of what shows — under the clock, not behind it.
                 let top = UnitPoint(x: 0.5, y: 0.08)
                 withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(target, anchor: top) }
@@ -445,6 +457,7 @@ struct RiverColumn: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .trailing) { if river.isTimeline { PhoneMonth(store: store, river: river) } }
         .padding(.horizontal, Measures.riverSides + 4)
         // No status bar over it — the Duo folded: room from the window's edge all the same.
         .padding(.top, topInset < 24 ? 22 : 6)
@@ -606,7 +619,7 @@ struct PhoneBar: View {
         .animation(.easeOut(duration: 0.2), value: held.problem != nil || held.listening)
         .fullScreenCover(isPresented: $showsCalendar) {
             BottomCard {
-                CalendarPopover(store: store) { title in
+                CalendarPopover(store: store, from: store.river.calendarDay) { title in
                     showsCalendar = false
                     withAnimation(.snappy(duration: 0.28)) { store.open(name: title, after: river.selected) }
                 }
@@ -774,7 +787,7 @@ struct PhoneBar: View {
         .animation(.easeOut(duration: 0.2), value: held.problem != nil || held.listening)
         .fullScreenCover(isPresented: $showsCalendar) {
             BottomCard {
-                CalendarPopover(store: store) { title in
+                CalendarPopover(store: store, from: store.river.calendarDay) { title in
                     showsCalendar = false
                     state.tucked = false
                     withAnimation(.snappy(duration: 0.28)) { store.open(name: title, after: river.selected) }
@@ -897,12 +910,14 @@ struct PhoneBar: View {
                 }
                 Button("New Note from Pasteboard", systemImage: "doc.on.clipboard") { store.newNoteFromPasteboard() }
                     .disabled(!UIPasteboard.general.hasStrings && !UIPasteboard.general.hasImages)
-                if river.all.contains(where: { !$0.folded }) {
+                if river.isTimeline {
+                    // Its days are neither folded nor closed.
+                } else if river.all.contains(where: { !$0.folded }) {
                     Button("Fold All", systemImage: "rectangle.compress.vertical") { withAnimation(.snappy(duration: 0.3)) { river.setAllFolded(true) }; store.rememberRivers() }
                 } else {
                     Button("Unfold All", systemImage: "rectangle.expand.vertical") { withAnimation(.snappy(duration: 0.3)) { river.setAllFolded(false) }; store.rememberRivers() }
                 }
-                Button("Close All Cards", systemImage: "rectangle.stack.badge.minus") { withAnimation(.snappy(duration: 0.28)) { store.closeAll(in: river) } }
+                if !river.isTimeline { Button("Close All Cards", systemImage: "rectangle.stack.badge.minus") { withAnimation(.snappy(duration: 0.28)) { store.closeAll(in: river) } } }
             }
             Menu("River", systemImage: "square.stack") {
                 Section {
@@ -918,7 +933,7 @@ struct PhoneBar: View {
                 }
                 Section {
                     Button("New Query River…", systemImage: "line.3.horizontal.decrease.circle") { store.queryAsk = .new }
-                    Button(river.query == nil ? "Fill from Query…" : "Edit River Query…", systemImage: "slider.horizontal.3") { store.queryAsk = .edit(river) }
+                    if !river.isTimeline { Button(river.query == nil ? "Fill from Query…" : "Edit River Query…", systemImage: "slider.horizontal.3") { store.queryAsk = .edit(river) } }
                 }
                 // Only a river not saved is closed: a saved one is simply left for another.
                 if store.unsavedRivers.contains(where: { $0.id == river.id }) {

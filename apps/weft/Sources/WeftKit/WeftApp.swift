@@ -174,6 +174,7 @@ public struct WeftMacApp: App {
                 Divider()
                 Button("Home") { withAnimation(.snappy(duration: 0.2)) { store?.goHome() } }.keyboardShortcut("h", modifiers: [.command, .shift])
                 Button("Today") { today() }.keyboardShortcut("d")
+                Button("Timeline") { withAnimation(.snappy(duration: 0.2)) { store?.showTimeline() } }.keyboardShortcut("y")
                 Divider()
                 Button("Archive") {
                     guard let store, let id = store.river.writing ?? store.river.selected, let card = store.river.card(id) else { return NSSound.beep() }
@@ -301,6 +302,12 @@ public struct WeftMacApp: App {
 
     /// ⌘W closes what is in front: the card chosen; with none, the river; with one river, the window.
     private func closeFront() {
+        // A day of the timeline is not closed: it is let go of.
+        if let river = store?.river, river.isTimeline, river.selected != nil {
+            river.writing = nil
+            river.selected = nil
+            return
+        }
         if store?.river.selected != nil { closeCard() } else { closeTab() }
     }
 

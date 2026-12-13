@@ -147,6 +147,8 @@ struct PhoneCard: View {
 
     private var isSelected: Bool { river.selected == card.id }
     private var isWriting: Bool { river.writing == card.id }
+    /// The day this is, where it is one of the timeline's.
+    private var timelineDay: String? { river.isTimeline ? Timeline.day(of: card.path) : nil }
     private var isDay: Bool { card.path.hasPrefix("daily/") || card.path.hasPrefix("weekly/") }
     private var isUntitled: Bool { !isDay && draft.isUntitled }
     private var showsHeader: Bool { card.viewKey != nil || !isUntitled || isRenaming }
@@ -273,7 +275,7 @@ struct PhoneCard: View {
     private var showsDrawer: Bool { isSelected }
     /// Its icon — or, holding a checklist and given none, how far along that is.
     private var emblem: Emblem {
-        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay ? "calendar" : nil, letter: false, progress: draft.checklist)
+        Emblem(title: draft.title, icon: draft.icon, color: draft.color, kindSymbol: isDay && !river.isTimeline ? "calendar" : nil, letter: false, progress: draft.checklist)
     }
     private var titleFont: Font { TextSettings.font(TextSettings.titleSize, weight: .semibold, role: .display) }
     /// Whether the note has anything to read: a link note's address, a link, a PDF.
@@ -310,18 +312,13 @@ struct PhoneCard: View {
             .padding(.top, card.folded ? 12 : 16)
             .padding(.bottom, card.folded ? 12 : 16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Measures.cardRadius, style: .continuous).fill(card.folded ? Color.inkPaper : Color.inkCard))
-                        .overlay(
-                RoundedRectangle(cornerRadius: Measures.cardRadius, style: .continuous)
-                    .strokeBorder(isSelected ? Color.inkAccent.opacity(0.5) : Color.inkRule, lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(card.folded ? 0.02 : 0.045), radius: card.folded ? 4 : 10, y: card.folded ? 1 : 3)
+            .modifier(CardFrame(isFolded: card.folded, isSelected: isSelected, isBare: river.isTimeline))
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { river.selected = card.id })
             // Held, it is chosen too — but by its menu's showing, or its being let go of where it is
             // carried (`PhoneCardMove`), never by a hold of its own: choosing it opens its strip under
             // it, and the card moved under the finger as it is lifted is never picked up.
-            .modifier(CardSwipe(leading: leadingActions, trailing: trailingActions, enabled: !isWriting && !isRenaming))
+            .modifier(CardSwipe(leading: leadingActions, trailing: trailingActions, enabled: !isWriting && !isRenaming && !river.isTimeline))
             if showsDrawer, let focused {
                 focusDrawer(focused).transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity))
             } else if showsDrawer {
@@ -420,6 +417,14 @@ struct PhoneCard: View {
                     .onTapGesture { fold() }
                     .cardMenu { holdMenu }
                     .onDrag { carry() } preview: { carriedLabel }
+            } else if let day = timelineDay {
+                HStack(alignment: .firstTextBaseline, spacing: TextSettings.titleSize * 0.3) {
+                    lead(size: TextSettings.titleSize)
+                    DayHeading(day: day, font: titleFont)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .cardMenu { holdMenu }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: TextSettings.titleSize * 0.3) {
                     lead(size: TextSettings.titleSize)
@@ -657,7 +662,8 @@ struct PhoneCard: View {
     /// The strip under the card being written in, or tapped last.
     private var drawer: some View {
         HStack(spacing: 0) {
-            drawerButton(card.folded ? "arrow.up.left.and.arrow.down.right.circle" : "arrow.down.right.and.arrow.up.left.circle", card.folded ? "Unfold" : "Fold") { fold() }
+            // A day of the timeline is neither folded nor closed.
+            if !river.isTimeline { drawerButton(card.folded ? "arrow.up.left.and.arrow.down.right.circle" : "arrow.down.right.and.arrow.up.left.circle", card.folded ? "Unfold" : "Fold") { fold() } }
             // Its pages to read: the reader, a tap away.
             if canRead { drawerButton("doc.richtext", "Read") { read() } }
             if isDay {
@@ -665,7 +671,7 @@ struct PhoneCard: View {
                 drawerButton("chevron.forward.circle", "The Day After") { step(1) }
             }
             moreButton
-            drawerButton(SwipeAction.closeSymbol, "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
+            if !river.isTimeline { drawerButton(SwipeAction.closeSymbol, "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } } }
         }
         .foregroundStyle(Color.inkAccent)
         .padding(.horizontal, 6)
@@ -742,7 +748,7 @@ struct PhoneCard: View {
         }
         // How it is shown.
         Section {
-            Button(card.folded ? "Unfold" : "Fold", systemImage: card.folded ? "chevron.down" : "chevron.right") { fold() }
+            if !river.isTimeline { Button(card.folded ? "Unfold" : "Fold", systemImage: card.folded ? "chevron.down" : "chevron.right") { fold() } }
             // Writing in it, however it is filled: a note that is all pictures, or cards, has no words to touch.
             if !isWriting {
                 Button("Edit", systemImage: "pencil") {
@@ -763,13 +769,17 @@ struct PhoneCard: View {
                 MoveToRiverMenu(store: store, river: river, ids: [card.id])
                 if draft.exists, !isDay { Button("Move to River on a Date…", systemImage: "calendar.badge.clock") { returnsLater = true } }
             }
-            Button("Move to Top", systemImage: "arrow.up.to.line") {
-                withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: 0) }
-                store.rememberRivers()
-            }
-            Button("Move to Bottom", systemImage: "arrow.down.to.line") {
-                withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: river.cards.count - 1) }
-                store.rememberRivers()
+            if river.isTimeline {
+                Button("Open in Home", systemImage: "house") { store.openInHome(card) }
+            } else {
+                Button("Move to Top", systemImage: "arrow.up.to.line") {
+                    withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: 0) }
+                    store.rememberRivers()
+                }
+                Button("Move to Bottom", systemImage: "arrow.down.to.line") {
+                    withAnimation(.snappy(duration: 0.28)) { river.move(card.id, toPlace: river.cards.count - 1) }
+                    store.rememberRivers()
+                }
             }
         }
         // Out of Weft.
@@ -777,8 +787,10 @@ struct PhoneCard: View {
             Button("Copy Link", systemImage: "link") { UIPasteboard.general.string = "[[\(store.linkName(path: card.path, title: draft.title))]]" }
         }
         // Put away.
-        Section {
-            Button("Close", systemImage: SwipeAction.closeSymbol) { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
+        if !river.isTimeline {
+            Section {
+                Button("Close", systemImage: SwipeAction.closeSymbol) { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
+            }
         }
         if draft.exists {
             Button("Delete Note", systemImage: "trash", role: .destructive) { withAnimation(.snappy(duration: 0.28)) { store.delete(card.id, in: river) } }
@@ -801,6 +813,8 @@ struct PhoneCard: View {
     }
 
     private func step(_ days: Int) {
+        // In the timeline, the day with something in it before or after.
+        if river.isTimeline { return withAnimation(.snappy(duration: 0.28)) { river.step(from: card.id, days: days) } }
         let name = card.path.replacingOccurrences(of: "daily/", with: "").replacingOccurrences(of: ".md", with: "")
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)

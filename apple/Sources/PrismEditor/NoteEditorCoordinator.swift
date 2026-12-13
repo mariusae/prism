@@ -83,10 +83,7 @@ extension NoteEditorView {
         /// name — so that it shows them as words, which wrap. Whether that changed what it shows.
         @discardableResult
         func giveLabels() -> Bool {
-            var labels: [String: String] = [:]
-            for target in editor.linkTargets() {
-                labels[target] = riverName(linkTarget: target) ?? parent.linkLabel(target) ?? target
-            }
+            let labels = editor.labels(parent.linkLabel)
             guard labels != givenLabels else { return false }
             givenLabels = labels
             editor.setLinkLabels(labels: labels)
@@ -840,5 +837,20 @@ struct ChosenBlock: View {
             .environment(\.editorBlockChosen, choice.row == row)
             .environment(\.chooseEditorBlock, choose)
             .environment(\.editorBlockAsked, choice.asked)
+    }
+}
+
+extension NoteEditor {
+    /// What each link to a page is shown as: a river's name, what the app calls the page, or as it is written.
+    func labels(_ label: (String) -> String?) -> [String: String] {
+        Dictionary(linkTargets().map { ($0, riverName(linkTarget: $0) ?? label($0) ?? $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The note's text as a view of it shows it, its links by what the app calls
+    /// their pages: the same before the note has been shown as after, so that a
+    /// place found in it is that place once it is.
+    public func shownText(linkLabel: (String) -> String?) -> String {
+        setLinkLabels(labels: labels(linkLabel))
+        return text()
     }
 }

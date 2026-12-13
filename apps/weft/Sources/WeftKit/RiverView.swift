@@ -49,7 +49,9 @@ struct RiverView: View {
                     StartPage(store: store, onQuickOpen: onQuickOpen)
                 } else {
                     LazyVStack(spacing: 0) {
-                        if river.query != nil {
+                        if river.isTimeline {
+                            if river.upcoming > 0 { UpcomingDays(store: store, river: river).padding(.leading, Measures.margin).padding(.trailing, Measures.cardTrailing) }
+                        } else if river.query != nil {
                             QueryRiverHeader(store: store, river: river).padding(.bottom, Measures.foldedGap)
                         }
                         ForEach(river.all) { card in
@@ -59,6 +61,7 @@ struct RiverView: View {
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
                                     place(card.id, at: frame)
                                     scroll.saw(card, at: frame, in: river)
+                                    river.sawDay(card, at: frame)
                                     // In sight, its tick lit: from where it is, whenever it moves —
                                     // never from being told, which a card scrolled past may not be.
                                     let seen = frame.maxY > 0 && frame.minY < sightHeight
@@ -75,7 +78,7 @@ struct RiverView: View {
                                 .opacity(carried == card.id ? 0.45 : 1)
                                 // Picked up by anything of it that is not its words, and
                                 // carried: the others make room as it passes over them.
-                                .onDrag {
+                                .carried(!river.isTimeline) {
                                     carried = card.id
                                     CardIntoNote.shared.begin(card, in: river)
                                     let provider = NSItemProvider()
@@ -99,7 +102,7 @@ struct RiverView: View {
                                         .frame(width: held.size.width, height: held.size.height, alignment: .topLeading)
                                 }
                                 .onDrop(of: [CardMove.type], delegate: CardMove(target: card.id, river: river, store: store, carried: $carried))
-                                .padding(.bottom, card.folded ? Measures.foldedGap : Measures.cardGap)
+                                .modifier(RoomUnder(card: card, river: river))
                                 .id(card.id)
                                 .transition(.poof)
                         }
@@ -117,6 +120,7 @@ struct RiverView: View {
             .onScrollGeometryChange(for: CGPoint.self) { CGPoint(x: $0.contentInsets.top, y: $0.contentOffset.y) } action: { _, at in
                 scroll.offset = at.y
                 scroll.inset = at.x
+                river.scrolledTo(at.y + at.x)
             }
             // Shown again: back where it was read to. Let go of: remembered.
             .task {
@@ -150,6 +154,8 @@ struct RiverView: View {
             .overlay(alignment: .top) {
                 Color.inkPage.frame(height: barDepth).ignoresSafeArea(edges: .top).allowsHitTesting(false)
             }
+            // The month read, over the days: the calendar, to go to another.
+            .safeAreaInset(edge: .top, spacing: 0) { if river.isTimeline { TimelineMonth(store: store, river: river) } }
             // A query river finds again whenever the graph moves, or it is asked something else.
             .task(id: "\(store.indexRevision)|\(river.query ?? "")|\(river.hidden.count)|\(river.cards.count)") { store.find(for: river) }
             // A card closed or folded: what is left is brought into sight, once it has settled.
@@ -162,11 +168,19 @@ struct RiverView: View {
             }
             .onChange(of: river.scrollTarget?.tick) { _, _ in
                 guard let target = river.scrollTarget?.card else { return }
+                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 0, near: river.isNear(target), first: river.all.first?.id == target) }
                 DispatchQueue.main.async {
                     withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(target, anchor: .top) }
                 }
             }
         }
+    }
+}
+
+private extension View {
+    /// Picked up to be carried, where cards are: the days of the timeline stay where they are.
+    @ViewBuilder func carried<Preview: View>(_ can: Bool, _ data: @escaping () -> NSItemProvider, @ViewBuilder preview: () -> Preview) -> some View {
+        if can { onDrag(data, preview: preview) } else { self }
     }
 }
 

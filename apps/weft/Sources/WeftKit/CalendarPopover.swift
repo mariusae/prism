@@ -14,7 +14,7 @@ struct CalendarPopover: View {
     /// A day's or a week's title chosen: `2026-11-10`, `2026-W46`.
     var choose: (String) -> Void
 
-    @State private var month = Month(Date())
+    @State private var month: Month
     /// The days and weeks with something written in them, by title.
     @State private var written: Set<String> = []
     /// Tasks done of all, for the days read so far that have any.
@@ -26,6 +26,13 @@ struct CalendarPopover: View {
     /// How far a swipe has gone, while it lasts.
     @State private var swiped: CGFloat = 0
     #endif
+
+    /// - Parameter from: a day of the month it opens on; today's, if none is said.
+    init(store: GraphStore, from day: Date? = nil, choose: @escaping (String) -> Void) {
+        self.store = store
+        self.choose = choose
+        _month = State(initialValue: Month(day ?? Date()))
+    }
 
     #if os(macOS)
     private static let cell: CGFloat = 40

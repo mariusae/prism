@@ -85,7 +85,7 @@ struct Sidebar: View {
             let count = store.numberedRivers.count
             return index < 8 ? "\(index + 1)" : index == count - 1 ? "9" : nil
         }
-        let detail = CommandKey.shared.isHeld ? number.map { "⌘\($0)" } : (saved.cards > 0 ? "\(saved.cards)" : nil)
+        let detail = CommandKey.shared.isHeld ? (saved.name == GraphStore.timelineRiver ? "⌘Y" : number.map { "⌘\($0)" }) : (saved.cards > 0 ? "\(saved.cards)" : nil)
         return row(saved.name, emblem, detail: detail, isShown: store.shownPlace == place, place: place, pick: .place(place))
         // A card carried here: moved into this river (with ⌥, shown in both).
         .onDrop(of: [CardMove.type], isTargeted: targetBinding(place)) { providers in
@@ -95,9 +95,11 @@ struct Sidebar: View {
         .contextMenu {
             Button("Rename…", systemImage: "character.cursor.ibeam") { style(place) }
             Button("Icon and Colour…", systemImage: "paintpalette") { style(place) }
-            Button(saved.isQuery ? "Edit River Query…" : "Fill from a Query…", systemImage: "slider.horizontal.3") {
-                store.openSaved(saved.name)
-                store.queryAsk = .edit(store.river)
+            if saved.name != GraphStore.timelineRiver {
+                Button(saved.isQuery ? "Edit River Query…" : "Fill from a Query…", systemImage: "slider.horizontal.3") {
+                    store.openSaved(saved.name)
+                    store.queryAsk = .edit(store.river)
+                }
             }
             if !GraphStore.firstRivers.contains(saved.name) {
                 Divider()

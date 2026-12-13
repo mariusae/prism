@@ -239,7 +239,7 @@ public struct ContentView: View {
                         }
                         .help("Go to a date (⇧⌘D) — ⌘-click for today (⌘D)")
                         .popover(isPresented: $showsCalendar, arrowEdge: .bottom) {
-                            CalendarPopover(store: store) { title in
+                            CalendarPopover(store: store, from: store.river.calendarDay) { title in
                                 showsCalendar = false
                                 withAnimation(.snappy(duration: 0.28)) { store.open(name: title, after: store.river.selected) }
                             }

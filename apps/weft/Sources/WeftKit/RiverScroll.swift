@@ -29,6 +29,41 @@ final class RiverScroll {
         }
     }
 
+    /// Counts the times a card was gone to, so that only the last of them goes on being seen to.
+    private var landings = 0
+
+    /// Goes to a card however far off it is, its top to stand at `top`. The cards
+    /// between here and there have only a guess at their heights until they are
+    /// drawn, so a jump over many comes down somewhere near: it is looked at
+    /// again, and put right, until the card stands where it should.
+    func land(on id: Card.ID, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, near: Bool, first: Bool) {
+        landings += 1
+        let landing = landings
+        // The first of them: the river's very top, with what is over it.
+        if first { return withAnimation(near ? .snappy(duration: 0.24) : nil) { position.wrappedValue.scrollTo(edge: .top) } }
+        if near { withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(id, anchor: .top) } } else { proxy.scrollTo(id, anchor: .top) }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(near ? 280 : 40))
+            var still = 0
+            for _ in 0..<16 {
+                guard let self, self.landings == landing else { return }
+                if let stands = self.tops[id], abs(stands - top) <= 1 {
+                    // Where it should be, twice over: nothing above it is moving any more.
+                    still += 1
+                    if still > 2 { return }
+                } else if let stands = self.tops[id] {
+                    still = 0
+                    let to = max(self.offset + self.inset + (stands - top), 0)
+                    // At the river's very top, or its end, it can stand no higher.
+                    position.wrappedValue.scrollTo(y: to)
+                } else {
+                    proxy.scrollTo(id, anchor: .top)
+                }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+        }
+    }
+
     /// Back to where the river was read to: the card brought to the top,
     /// then the river moved down by how far into it the place was.
     func restore(_ river: River, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat = 0) {

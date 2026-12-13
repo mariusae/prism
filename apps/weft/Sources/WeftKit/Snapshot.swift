@@ -184,6 +184,32 @@ enum Snapshot {
         if let pair = environment["WEFT_MENTION"]?.split(separator: "|").map(String.init), pair.count == 2, let note = store.resolve(pair[0]), let page = store.resolve(pair[1]) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { store.openMention(in: note.path, title: pair[0], of: page.path, after: store.river.selected) }
         }
+        // WEFT_GO="2026-03-02|2026-03-09": each opened by its name once the river is up, a second apart, as a link or the calendar opens it.
+        for (index, name) in names("WEFT_GO").enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(index)) { withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) } }
+        }
+        // WEFT_SCROLL_BENCH=600: the river read down so many steps of 100 points — how long each takes to be laid out and drawn, printed.
+        if let steps = Int(environment["WEFT_SCROLL_BENCH"] ?? "") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                func scrolls(in view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
+                guard let river = scrolls(in: window.contentView ?? NSView()).max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }) else { return }
+                let clock = ContinuousClock()
+                var times: [Double] = []
+                for _ in 0..<steps {
+                    let took = clock.measure {
+                        river.contentView.scroll(to: NSPoint(x: river.contentView.bounds.minX, y: river.contentView.bounds.minY + 100))
+                        river.reflectScrolledClipView(river.contentView)
+                        window.contentView?.layoutSubtreeIfNeeded()
+                        window.displayIfNeeded()
+                        RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+                    }
+                    times.append(Double(took.components.attoseconds) / 1e15 + Double(took.components.seconds) * 1000)
+                }
+                let sorted = times.sorted()
+                let at = { (share: Double) in sorted[min(Int(Double(sorted.count) * share), sorted.count - 1)] }
+                print(String(format: "scrolled %d steps to %.0f of %.0f: middling %.1f ms, 90th %.1f, 99th %.1f, worst %.1f; over 16 ms: %d; at %@", steps, river.contentView.bounds.minY, river.documentView?.frame.height ?? 0, at(0.5), at(0.9), at(0.99), sorted.last ?? 0, times.filter { $0 > 16 }.count, store.river.topDay ?? "-"))
+            }
+        }
         // WEFT_MOVE=1: the river picker, as ⇧⌘M brings it, for the card chosen.
         if environment["WEFT_MOVE"] != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
