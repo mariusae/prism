@@ -56,6 +56,10 @@ _ = essay.perform(selectionStart: essayEnd, selectionEnd: essayEnd, command: .ne
 _ = essay.replace(start: essayEnd + 1, end: essayEnd + 1, replacement: "A third.")
 expect(essay.readsAsProse() && essay.markdown() == "# Essay\n\nOne thought.\n\nAnother.\n\nA third.\n", "a note written as prose reads as prose, and its new rows are paragraphs")
 
+let blank = NoteEditor.open(source: "")
+let put = blank.paste(start: 0, end: 0, text: "One.\n\n1. a\n2. b\n\nTwo.")
+expect(blank.markdown() == "One.\n\n1. a\n2. b\n\nTwo.\n" && Int(put.selectionEnd) == (blank.text() as NSString).length, "pasted paragraphs stay paragraphs, a list a list, and the caret is after them")
+
 // Rows fold, are carried, and tell the time: an outline's own, wherever the caret is.
 let outline = NoteEditor.open(source: "- one\n  - 9:00–9:30 two\n  - 10:00 three\n- last\n")
 let foldedRow = outline.performOn(rows: [0], selectionStart: 0, selectionEnd: 0, command: .fold)

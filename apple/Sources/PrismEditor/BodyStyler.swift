@@ -266,9 +266,23 @@ struct BodyStyler {
         return done != nil || number != nil || bullet != "-"
     }
 
-    /// How far a line of what is read as prose runs: about 75 characters,
-    /// measured from where its words begin. An outline's rows run the card's width.
-    func measure(from indent: CGFloat) -> CGFloat { indent + (size * 39).rounded() }
+    /// How far a line of what is read as prose runs: 78 characters of the
+    /// face it is set in, measured from where its words begin. An outline's
+    /// rows run the card's width.
+    func measure(from indent: CGFloat) -> CGFloat { indent + Self.measure(of: theme.body) }
+
+    /// How wide 78 characters of plain English are in a font. Measured once a font:
+    /// faces of one size differ by a fifth in how much they get on a line.
+    private static func measure(of font: EditorFont) -> CGFloat {
+        let key = "\(font.fontName) \(font.pointSize)"
+        if let known = measures[key] { return known }
+        let words = "It was a long note, and the words in it ran on from one line to the next as words do when there is a good deal to say."
+        let width = (words as NSString).size(withAttributes: [.font: font]).width
+        let measured = (width / CGFloat(words.count) * 78).rounded()
+        measures[key] = measured
+        return measured
+    }
+    nonisolated(unsafe) private static var measures: [String: CGFloat] = [:]
 
     var baseAttributes: [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()

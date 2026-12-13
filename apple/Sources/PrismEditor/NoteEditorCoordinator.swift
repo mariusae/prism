@@ -653,6 +653,14 @@ extension NoteEditorView {
             return true
         }
 
+        /// Words pasted over what is selected, or at the caret: the engine
+        /// makes of them the rows and paragraphs they are. Says whether it did.
+        func paste(_ words: String) -> Bool {
+            guard let view, !view.isComposing, !words.isEmpty else { return false }
+            settle(editor.paste(start: UInt32(view.caret.location), end: UInt32(NSMaxRange(view.caret)), text: words))
+            return true
+        }
+
         /// An address pasted onto the words selected: they link to it.
         /// Says whether it was an address, and words to link.
         func link(to pasted: String) -> Bool {

@@ -383,6 +383,144 @@ impl Session {
         change
     }
 
+    /// What was pasted: text of several lines is read as the Markdown it
+    /// may be. Its lists are lists, its headings headings, each of its
+    /// other lines a row — and the blank lines between paragraphs are what
+    /// sets them apart, never rows with nothing in them.
+    ///
+    /// In a note shown as prose, or one with nothing in it yet, paragraphs
+    /// stay paragraphs; in an outline each is a row of it. One line, or
+    /// anything pasted into code or a table, goes in as typed.
+    pub fn paste(&mut self, range: Range<usize>, text: &str) -> Change {
+        let range = clamp(&self.text, range);
+        let text = text.replace("\r\n", "\n").replace(['\r', '\u{2029}', SOFT_BREAK], "\n");
+        let trimmed = text.trim_matches('\n');
+        let mut pasted = pasted_blocks(trimmed);
+        let splits = self.rows.is_empty() || self.body.get(&self.rows[self.row_at(range.start)].path).is_some_and(Block::splits);
+        // A row copied alone, put where there is nothing, is that row; among words, its words are as they were written.
+        let one_row = !trimmed.contains('\n') && pasted.iter().any(|block| block.kind != BlockKind::Paragraph) && self.on_blank_row(&range);
+        if !splits || pasted.is_empty() || !(trimmed.contains('\n') || one_row) {
+            return self.replace(range, if splits { trimmed } else { &text });
+        }
+        self.remember(range.clone());
+        self.typing = None;
+        self.typed_kind = None;
+        let before = self.text.clone();
+        let nothing_yet = self.outer.is_none() && self.rows.len() <= 1 && (self.on_blank_row(&range) || (!range.is_empty() && range == (0..self.text.len())));
+        // What was chosen goes first — which also makes the first row of a note with none.
+        self.replace_rows(range.clone(), "");
+        let row = self.rows[self.row_at(range.start)].clone();
+        let Some(block) = self.body.get(&row.path).cloned() else { return self.replace_rows(range.start..range.start, trimmed) };
+        let mut words = words_of(&block);
+        let tail = words.split_off(rich_offset(&self.text[row.range.clone()], range.start - row.range.start));
+
+        // Under a row whose rows are shown, what follows its words is the first of them.
+        let nests = !block.children.is_empty() && block.is_item() && !block.folded;
+        let blank = block.text.is_empty() && block.is_body_row() && block.children.is_empty();
+        let prose = self.at_top(&row.path) && !nests && (self.prose || (nothing_yet && trimmed.contains("\n\n")));
+        self.unname(&mut pasted);
+
+        // Words at the paste's start go on from the row's; the rest are rows after it.
+        let mut caret = None;
+        let joins = !blank && pasted[0].kind == BlockKind::Paragraph;
+        if joins {
+            // The space it was copied with is kept between it and the words it goes on from.
+            if trimmed.starts_with(' ') && !words.text.is_empty() {
+                words.append(&Rich::plain(" "));
+            }
+            words.append(&Rich::parse(&pasted.remove(0).text));
+            caret = Some((row.path.clone(), words.text.len()));
+        }
+        // Pasted before a row's words, as rows: before the row.
+        let before_row = !joins && !blank && words.text.is_empty() && !tail.text.is_empty();
+        let ends_in_words = pasted.last().is_some_and(|last| last.kind == BlockKind::Paragraph);
+        if !prose {
+            let mut after_item = true;
+            for block in &mut pasted {
+                if block.kind == BlockKind::Paragraph {
+                    block.kind = BlockKind::Item(Item { marker: Marker::Bullet('-'), task: None });
+                }
+                if block.is_item() && after_item {
+                    block.layout.gap.clear();
+                }
+                after_item = block.is_item();
+            }
+        }
+        // What stood after the caret ends the last of them — or, after a list, is a row of its own.
+        let count = pasted.len();
+        let mut last_words = None;
+        if !blank && !before_row && !tail.text.is_empty() {
+            if let Some(last) = pasted.last_mut().filter(|_| ends_in_words) {
+                let mut joined = words_of(last);
+                if trimmed.ends_with(' ') {
+                    joined.append(&Rich::plain(" "));
+                }
+                last_words = Some(joined.text.len());
+                joined.append(&tail);
+                set_words(last, &joined);
+            } else if count == 0 {
+                words.append(&tail);
+            } else {
+                let mut rest = Block::new(if prose { BlockKind::Paragraph } else { outline::next_kind(&block.kind) }, String::new());
+                set_words(&mut rest, &tail);
+                pasted.push(rest);
+            }
+        }
+        let mut at = row.path.clone();
+        if blank {
+            let gone = outline::remove(&mut self.body, &at);
+            if let (Some(first), Some(gone)) = (pasted.first_mut(), gone) {
+                first.layout.gap = gone.layout.gap;
+            }
+        } else if !before_row {
+            if let Some(block) = self.body.get_mut(&at) {
+                set_words(block, &words);
+            }
+            if nests {
+                at.push(0);
+            } else if let Some(index) = at.last_mut() {
+                *index += 1;
+            }
+        }
+        for (index, block) in pasted.into_iter().enumerate() {
+            if index + 1 == count {
+                // The caret after the last of what was pasted, however deep that is.
+                let (mut path, mut last) = (at.clone(), &block);
+                while let Some(under) = last.children.last().filter(|_| !last.folded) {
+                    path.push(last.children.len() - 1);
+                    last = under;
+                }
+                caret = Some((path, last_words.unwrap_or_else(|| words_of(last).text.len())));
+            }
+            outline::insert(&mut self.body, &at, block);
+            if let Some(index) = at.last_mut() {
+                *index += 1;
+            }
+        }
+        let (path, end) = caret.unwrap_or((row.path, 0));
+        let offset = self.body.get(&path).map_or(0, |block| view_offset(&words_of(block).text, end));
+        self.changed(before, (path, offset), None)
+    }
+
+    /// Whether a place is in a row with nothing in it, or a note with no rows.
+    fn on_blank_row(&self, range: &Range<usize>) -> bool {
+        range.is_empty()
+            && (self.rows.is_empty()
+                || self.body.get(&self.rows[self.row_at(range.start)].path).is_some_and(|block| block.text.is_empty() && block.is_body_row() && block.children.is_empty()))
+    }
+
+    /// Rows brought into the note: one with a name a row here already has comes without it.
+    fn unname(&self, brought: &mut [Block]) {
+        fn unname(block: &mut Block, taken: &[String]) {
+            if block.anchor.as_ref().is_some_and(|name| taken.contains(name)) {
+                block.anchor = None;
+            }
+            block.children.iter_mut().for_each(|under| unname(under, taken));
+        }
+        let taken: Vec<String> = self.whole().walk().filter_map(|block| block.anchor.clone()).collect();
+        brought.iter_mut().for_each(|block| unname(block, &taken));
+    }
+
     fn replace_now(&mut self, range: Range<usize>, replacement: &str) -> Change {
         self.replace_rows(range, replacement)
     }
@@ -1377,14 +1515,7 @@ impl Session {
             if carried.is_empty() {
                 return None;
             }
-            let taken: Vec<String> = session.whole().walk().filter_map(|block| block.anchor.clone()).collect();
-            fn unname(block: &mut Block, taken: &[String]) {
-                if block.anchor.as_ref().is_some_and(|name| taken.contains(name)) {
-                    block.anchor = None;
-                }
-                block.children.iter_mut().for_each(|under| unname(under, taken));
-            }
-            carried.iter_mut().for_each(|block| unname(block, &taken));
+            session.unname(&mut carried);
             let before_text = session.text.clone();
             let (above, below, depth) = session.drop_place(&[], before, depth)?;
             let mut at = match &above {
@@ -2358,6 +2489,26 @@ fn shown_in(block: &Block, markdown: usize) -> usize {
         markdown
     };
     view_offset(&words_of(block).text, rich)
+}
+
+/// Text pasted, as the blocks it is: Markdown's, but that each line of a
+/// paragraph is one of its own — text from elsewhere breaks its lines
+/// where it means them to break.
+fn pasted_blocks(text: &str) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    for mut block in read_marks(Document::parse(text)).blocks {
+        if block.kind != BlockKind::Paragraph {
+            blocks.push(block);
+            continue;
+        }
+        let mut gap = std::mem::take(&mut block.layout.gap);
+        for line in block.text.split('\n').map(str::trim).filter(|line| !line.is_empty()) {
+            let mut paragraph = Block::new(BlockKind::Paragraph, line);
+            paragraph.layout.gap = std::mem::take(&mut gap);
+            blocks.push(paragraph);
+        }
+    }
+    blocks
 }
 
 /// What text inserted in words means: Markdown, for what was pasted or
@@ -3591,4 +3742,75 @@ mod tests {
         session.perform(5..5, Command::Outdent).unwrap();
         assert_eq!(session.markdown(), "Para\n\nNext\n");
     }
+
+    /// Pastes at a place marked `|` in what the note shows, and gives the note, with the caret marked.
+    fn pasted(note: &str, prose: bool, at: usize, text: &str) -> String {
+        let mut session = Session::new(note);
+        session.set_prose(prose);
+        let shown = session.text().to_owned();
+        let change = session.paste(at..at, text);
+        let mut view = shown.clone();
+        view.replace_range(change.range.clone(), &change.replacement);
+        assert_eq!(view, session.text(), "the view is told of all that changed");
+        let after = session.markdown();
+        assert_eq!(Session::new(&after).markdown(), after, "it reads back as it was written");
+        assert!(session.undo().is_some());
+        assert_eq!(session.text(), shown, "one change, undone as one");
+        after
+    }
+
+    const FEEDBACK: &str = "Stronger than the phone.\n\n1. Cap the prose.\n2. Keep the sidebar.\n\nOne small tell.\n\nThe last.";
+
+    #[test]
+    fn pasted_paragraphs_stay_paragraphs_and_lists_lists() {
+        // Where nothing is written yet, whichever way the note is shown.
+        for prose in [false, true] {
+            assert_eq!(pasted("", prose, 0, FEEDBACK), format!("{FEEDBACK}\n"));
+        }
+        assert!(Session::new(&pasted("", false, 0, FEEDBACK)).reads_as_prose());
+        // In prose: after a paragraph, on an empty row, and in the middle of one.
+        assert_eq!(pasted("One.\n", true, 4, " Two.\n\nThree."), "One. Two.\n\nThree.\n");
+        assert_eq!(pasted("One.\n\n- \n", true, 5, "Two.\n\nThree."), "One.\n\nTwo.\n\nThree.\n");
+        assert_eq!(pasted("Onetwo\n", true, 3, " a\n\nb "), "One a\n\nb two\n");
+    }
+
+    #[test]
+    fn pasted_into_an_outline_each_paragraph_is_a_row() {
+        let rows = "- Stronger than the phone.\n1. Cap the prose.\n2. Keep the sidebar.\n- One small tell.\n- The last.\n";
+        assert_eq!(pasted("- feedback\n- \n", false, 9, FEEDBACK), format!("- feedback\n{rows}"));
+        // Going on from a row's words; and a row's own rows are still its.
+        assert_eq!(pasted("- a\n- z\n", false, 1, "b\n\nc"), "- ab\n- c\n- z\n");
+        assert_eq!(pasted("- a\n  - under\n", false, 1, "b\n\nc"), "- ab\n  - c\n  - under\n");
+        assert_eq!(pasted("- \n  - x\n", false, 1, "b\nc"), "- \n  - b\n  - cx\n");
+        // Lines with none blank between them are rows, in a note with nothing in it too.
+        assert_eq!(pasted("", false, 0, "milk\r\neggs\r\nbread\r\n"), "- milk\n- eggs\n- bread\n");
+        // A box with nothing in it takes the first line.
+        assert_eq!(pasted("- [ ]\n", false, 0, "one\n\ntwo"), "- [ ] one\n- two\n");
+    }
+
+    #[test]
+    fn rows_copied_are_pasted_as_rows() {
+        let rows = "- one\n  - [x] two\n- three";
+        assert_eq!(pasted("- \n", false, 0, rows), format!("{rows}\n"));
+        assert_eq!(pasted("- a\n- z\n", false, 1, rows), format!("- a\n{rows}\n- z\n"));
+        // Before a row's words, before the row; among them, between.
+        assert_eq!(pasted("- a\n", false, 0, rows), format!("{rows}\n- a\n"));
+        assert_eq!(pasted("- ab\n", false, 1, rows), format!("- a\n{rows}\n- b\n"));
+        // One, alone: the row it was, or only words.
+        assert_eq!(pasted("- \n", false, 0, "- [ ] one\n"), "- [ ] one\n");
+        assert_eq!(pasted("- a \n- b\n", false, 1, " more\n"), "- a more\n- b\n");
+    }
+
+    #[test]
+    fn pasted_over_what_is_chosen_and_into_code() {
+        let mut session = Session::new("- one\n- two\n- three\n");
+        let change = session.paste(0..7, "a\n\nb");
+        assert_eq!(session.markdown(), "- a\n- b\n- three\n");
+        assert_eq!(change.selection, 3..3);
+        let mut code = Session::new("```\nlet a;\n```\n");
+        let end = code.text().len();
+        code.paste(end..end, "\n\n1. b");
+        assert_eq!(code.markdown(), "```\nlet a;\n\n1. b\n```\n");
+    }
+
 }

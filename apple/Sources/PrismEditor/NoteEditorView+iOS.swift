@@ -885,11 +885,14 @@ public final class NoteTextView: UITextView {
 
     /// An address pasted onto words links them; pictures pasted — when
     /// there is no text with them — are the app's to keep, and are
-    /// written where the caret is; anything else is pasted as ever.
+    /// written where the caret is; words are the engine's to read, as the
+    /// rows and paragraphs they are.
     public override func paste(_ sender: Any?) {
         let board = UIPasteboard.general
         if selectedRange.length > 0, let words = board.string, coordinator?.link(to: words) == true { return }
-        guard board.hasImages, !board.hasStrings, coordinator?.insert(pictures: Self.pictures(on: board)) == true else { return super.paste(sender) }
+        if board.hasImages, !board.hasStrings, coordinator?.insert(pictures: Self.pictures(on: board)) == true { return }
+        if isEditable, let words = board.string, coordinator?.paste(words) == true { return }
+        super.paste(sender)
     }
 
     /// Each picture on the pasteboard, as its own bytes when they are of

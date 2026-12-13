@@ -663,6 +663,15 @@ impl NoteEditor {
         edit.unwrap_or(BodyEdit { start, end, replacement: String::new(), selection_start: start, selection_end: start })
     }
 
+    /// What was pasted over a range of what the view shows: its lists kept
+    /// as lists, its paragraphs as paragraphs — or, in an outline, a row
+    /// each — with no empty rows for the blank lines between them. One
+    /// line goes in as if it were typed.
+    pub fn paste(&self, start: u32, end: u32, text: String) -> BodyEdit {
+        let edit = self.changing(|session, offsets| Some(session.paste(offsets.range(start, end), &text)));
+        edit.unwrap_or(BodyEdit { start, end, replacement: String::new(), selection_start: start, selection_end: start })
+    }
+
     /// Carries out a command. `nil` when it has nothing to do there, and
     /// the view should do what it would have done.
     pub fn perform(&self, selection_start: u32, selection_end: u32, command: EditCommand) -> Option<BodyEdit> {

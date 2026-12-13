@@ -2101,12 +2101,13 @@ public final class NoteTextView: NSTextView {
     }
 
     /// An address pasted onto words links them; pictures pasted are the
-    /// app's to keep, and are written where the caret is; anything else
-    /// is pasted as ever.
+    /// app's to keep, and are written where the caret is; words are
+    /// the engine's to read, as the rows and paragraphs they are.
     public override func paste(_ sender: Any?) {
         let board = NSPasteboard.general
         if selectedRange().length > 0, let words = board.string(forType: .string), coordinator?.link(to: words) == true { return }
         if coordinator?.insert(pictures: Self.pasted(from: board)) == true { return }
+        if isEditable, let words = board.string(forType: .string), coordinator?.paste(words) == true { return }
         super.paste(sender)
     }
 
