@@ -441,12 +441,13 @@ struct RiverColumn: View {
     private var title: some View {
         Button { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = true } } label: {
             HStack(spacing: 10) {
-                EmblemView(store.emblem(of: river), size: 26, quiet: Color.inkSecondary)
+                // Quieter than the cards' own titles: what is read is in them.
+                EmblemView(store.emblem(of: river), size: 22, quiet: Color.inkSecondary)
                 Text(store.title(of: river))
-                    .font(.title2.weight(.bold))
+                    .font(.headline)
                     .italic(river.name == nil)
                     .lineLimit(1)
-                    .foregroundStyle(Color.inkText)
+                    .foregroundStyle(Color.inkSecondary)
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
@@ -588,41 +589,45 @@ struct PhoneBar: View {
     /// Whether the bar is being dragged: false again however the drag stops.
     @GestureState private var turningNow = false
 
+    /// The day it is, for Today's number: told again at midnight.
+    @State private var dayNow = Date()
+
     private var river: River { store.river }
 
     var body: some View {
         Group { if vertical { column } else { bar } }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in dayNow = Date() }
             .onChange(of: turningNow) { _, now in if !now { PhoneShell.dragStopped(state) } }
     }
 
     /// Down the right edge, under the clock, as Claude's app stands its
     /// rail: back and ⋯ apart, at the top; then one pill of where to go —
     /// the rivers (and finding), today — and a new note, today lit while
-    /// today's card is the one in hand, the rivers while they are shown.
+    /// today's card is the one in hand, the rivers while they are shown. It
+    /// has the column to itself, with nothing read under it: flat, not glass,
+    /// and grey but for the place shown and the +.
     private var column: some View {
-        GlassEffectContainer(spacing: 8) {
-            VStack(spacing: 10) {
-                if store.canGoBack || store.canGoForward { back }
-                more.frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
-                Color.clear.frame(height: 14)
-                VStack(spacing: 2) {
-                    homeMenu {
-                        Image(systemName: homeLit ? "house.fill" : "house").font(.system(size: 18, weight: .medium))
-                            .frame(width: 48, height: 48)
-                            .background(Circle().fill(Color.inkAccent.opacity(homeLit ? 0.16 : 0)))
-                            .contentShape(Circle())
-                    }
-                    railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
-                        withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
-                    }
-                    today(inPill: true)
-                    new(inPill: true)
+        VStack(spacing: 10) {
+            if store.canGoBack || store.canGoForward { back(inRail: true) }
+            more.frame(width: 48, height: 48).modifier(RailFace(shape: Circle()))
+            Color.clear.frame(height: 14)
+            VStack(spacing: 2) {
+                homeMenu {
+                    Image(systemName: homeLit ? "house.fill" : "house").font(.system(size: 18, weight: .medium))
+                        .frame(width: 48, height: 48)
+                        .modifier(RailLight(lit: homeLit))
+                        .contentShape(Circle())
                 }
-                .padding(4)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
+                    withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
+                }
+                today(inPill: true)
+                new(inPill: true)
             }
-            .foregroundStyle(Color.inkAccent)
+            .padding(4)
+            .modifier(RailFace(shape: Capsule()))
         }
+        .foregroundStyle(Color.inkSecondary)
         .overlay(alignment: .bottomTrailing) {
             if let said = held.problem ?? (held.listening ? (state.listensUntilTapped ? "Listening. Tap + to keep it." : "Let go to keep it, or slide up to give it up.") : nil) {
                 HeardBubble(text: said, quiet: held.problem == nil)
@@ -646,7 +651,9 @@ struct PhoneBar: View {
     /// Back to where the reader was: tapped, a step; held, where they have
     /// been — and forward again, if they had gone back. Gone all the way
     /// back, it turns: forward, a step.
-    private var back: some View {
+    private var back: some View { back(inRail: false) }
+
+    private func back(inRail: Bool) -> some View {
         let backward = store.canGoBack
         return Menu {
             if store.canGoForward, backward {
@@ -662,8 +669,9 @@ struct PhoneBar: View {
             withAnimation(.snappy(duration: 0.28)) { if backward { store.goBack() } else { store.goForward() } }
         }
         .menuIndicator(.hidden)
-        .foregroundStyle(Color.inkAccent)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .foregroundStyle(inRail ? Color.inkSecondary : Color.inkAccent)
+        .modifier(OwnGlass(on: !inRail))
+        .modifier(RailFace(shape: Circle(), on: inRail))
         .accessibilityLabel(backward ? "Back" : "Forward")
         .accessibilityHint("Hold for where you have been")
     }
@@ -673,7 +681,7 @@ struct PhoneBar: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 18, weight: .medium))
                 .frame(width: 48, height: 48)
-                .background(Circle().fill(Color.inkAccent.opacity(lit ? 0.16 : 0)))
+                .modifier(RailLight(lit: lit))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -742,6 +750,9 @@ struct PhoneBar: View {
         }
     }
 
+    /// A calendar's leaf with today's number on it.
+    private var todaySymbol: String { "\(Calendar.current.component(.day, from: dayNow)).calendar" }
+
     /// Whether today's card is the one in hand: the rail lights Today.
     private var atToday: Bool {
         guard let id = river.selected, let card = river.card(id) else { return false }
@@ -750,8 +761,8 @@ struct PhoneBar: View {
 
     /// Today: tapped, today's note; held, any date. In the rail's pill, no glass of its own.
     private func today(inPill: Bool) -> some View {
-        Image(systemName: "calendar").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
-            .background(Circle().fill(Color.inkAccent.opacity(inPill && atToday && !state.showsRivers ? 0.16 : 0)))
+        Image(systemName: todaySymbol).font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
+            .modifier(RailLight(lit: inPill && atToday && !state.showsRivers))
             .contentShape(Circle())
             .onTapGesture {
                 withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
@@ -781,7 +792,7 @@ struct PhoneBar: View {
                     // Home: always somewhere to go back to.
                     if !nameOnly { homeButton.glassEffectID("home", in: glass) }
                     // Today: tapped, today's note; held, any date. (Finding is the river's name, beside it.)
-                    if !nameOnly { Image(systemName: "calendar").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
+                    if !nameOnly { Image(systemName: todaySymbol).font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48)
                         .contentShape(Circle())
                         .onTapGesture {
                             withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: river.selected) }
@@ -995,7 +1006,26 @@ struct PhoneBar: View {
 #endif
 
 #if os(iOS)
-/// A button's own glass, a circle — or none, standing in a pill of glass.
+/// A button of the rail, or its pill: paper, with a hairline round it.
+private struct RailFace<Outline: InsettableShape>: ViewModifier {
+    let shape: Outline
+    var on = true
+    func body(content: Content) -> some View {
+        content.background {
+            if on { shape.fill(Color.inkPaper).overlay(shape.strokeBorder(Color.inkRule, lineWidth: 1)) }
+        }
+    }
+}
+
+/// The rail's place shown: blue, on a blue wash. The others are as the rail is.
+private struct RailLight: ViewModifier {
+    let lit: Bool
+    func body(content: Content) -> some View {
+        if lit { content.foregroundStyle(Color.inkAccent).background(Circle().fill(Color.inkAccent.opacity(0.16))) } else { content }
+    }
+}
+
+/// A button's own glass, a circle — or none, standing in the rail.
 private struct OwnGlass: ViewModifier {
     let on: Bool
     func body(content: Content) -> some View {

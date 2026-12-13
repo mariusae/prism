@@ -18,6 +18,15 @@ struct SwipeAction {
 /// What a card's swipes are, on the Mac and the phone alike.
 @MainActor
 extension SwipeAction {
+    /// What stands for closing a card: taking it out of the river, its note
+    /// kept. On the phone a way out, as an ✕ there reads as throwing away;
+    /// on the Mac the ✕ a card has in its corner.
+    #if os(iOS)
+    static let closeSymbol = "rectangle.portrait.and.arrow.right"
+    #else
+    static let closeSymbol = "xmark"
+    #endif
+
     /// Right: into the Inbox, or out of it — any card, a day's too.
     static func inbox(_ store: GraphStore, path: String, title: String) -> SwipeAction {
         let isIn = store.isInInbox(path)
@@ -28,7 +37,7 @@ extension SwipeAction {
 
     /// Left: closed, all the way; archived, or back, by its button. (Deleting is in the card's menu.)
     static func away(_ store: GraphStore, card: Card, draft: PageDraft, in river: River) -> [SwipeAction] {
-        var actions = [SwipeAction(name: river.isFound(card.id) ? "Remove" : "Close", symbol: "xmark", tint: .gray) {
+        var actions = [SwipeAction(name: river.isFound(card.id) ? "Remove" : "Close", symbol: closeSymbol, tint: .gray) {
             withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) }
         }]
         if draft.exists {

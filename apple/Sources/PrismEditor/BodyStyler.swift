@@ -187,8 +187,10 @@ struct BodyStyler {
 
     #if os(iOS)
     static let outlineHeight: CGFloat = 1.4
-    /// The room after an outline's row, before the next: a row's whole pitch is this and its line's height.
-    static let outlineGap: CGFloat = 0.1
+    /// The room after an outline's row, before the next: a row's whole pitch is
+    /// this and its line's height. Enough that a row's end is not taken for one
+    /// more of its wrapped lines, on a screen where most rows wrap.
+    static let outlineGap: CGFloat = 0.3
     #else
     static let outlineHeight: CGFloat = 1.4
     static let outlineGap: CGFloat = 0.05

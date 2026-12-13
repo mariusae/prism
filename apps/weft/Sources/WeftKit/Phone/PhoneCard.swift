@@ -231,7 +231,7 @@ struct PhoneCard: View {
             drawerButton("arrow.up.left.circle", "Show the Row Above") { widen(view) }
             drawerButton("arrow.up.left.and.arrow.down.right.circle", "Show the Whole Note") { widen(view, to: 0, of: 0) }
             moreButton
-            drawerButton("xmark.circle", "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
+            drawerButton(SwipeAction.closeSymbol, "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
         }
         .foregroundStyle(Color.inkAccent)
         .padding(.horizontal, 6)
@@ -294,7 +294,8 @@ struct PhoneCard: View {
                 } else if card.folded {
                     peek
                 } else {
-                    if showsHeader { header }
+                    // Its title close over its words, and more room between the note's other parts.
+                    if showsHeader { header.padding(.bottom, -6) }
                     // Changed on two devices in the same places: settled a place at a time — or written in as it is.
                     if draft.isConflicted { ConflictResolver(draft: draft, asText: $conflictAsText) }
                     if !draft.isConflicted || conflictAsText { editor(draft.editor, isFocus: false) }
@@ -664,7 +665,7 @@ struct PhoneCard: View {
                 drawerButton("chevron.forward.circle", "The Day After") { step(1) }
             }
             moreButton
-            drawerButton("xmark.circle", "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
+            drawerButton(SwipeAction.closeSymbol, "Close") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
         }
         .foregroundStyle(Color.inkAccent)
         .padding(.horizontal, 6)
@@ -686,7 +687,8 @@ struct PhoneCard: View {
 
     private func drawerButton(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
+            // The way out is drawn larger than the circles beside it, at their size.
+            Image(systemName: symbol).font(.system(size: symbol == SwipeAction.closeSymbol ? 19 : 22)).frame(maxWidth: .infinity, minHeight: 40).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)
@@ -776,7 +778,7 @@ struct PhoneCard: View {
         }
         // Put away.
         Section {
-            Button("Close", systemImage: "xmark") { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
+            Button("Close", systemImage: SwipeAction.closeSymbol) { withAnimation(.snappy(duration: 0.28)) { store.close(card.id, in: river) } }
         }
         if draft.exists {
             Button("Delete Note", systemImage: "trash", role: .destructive) { withAnimation(.snappy(duration: 0.28)) { store.delete(card.id, in: river) } }
