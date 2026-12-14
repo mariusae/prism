@@ -915,10 +915,6 @@ struct PhoneBar: View {
             if !river.all.isEmpty { Button("Overview", systemImage: "square.grid.2x2") { state.showsCards = true } }
             Section {
                 Button("Go to Date…", systemImage: "calendar.badge.clock") { showsCalendar = true }
-                // One kind of to-do: a box, - [ ], at the top of today.
-                Button("New To-Do", systemImage: "circle") {
-                    withAnimation(.snappy(duration: 0.28)) { _ = store.writeAtTopOfToday(todo: true) }
-                }
                 Button("New Note from Pasteboard", systemImage: "doc.on.clipboard") { store.newNoteFromPasteboard() }
                     .disabled(!UIPasteboard.general.hasStrings && !UIPasteboard.general.hasImages)
                 if river.isTimeline {

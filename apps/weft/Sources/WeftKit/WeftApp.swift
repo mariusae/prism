@@ -67,7 +67,6 @@ public struct WeftMacApp: App {
                 Button("New Note") { newPage() }.keyboardShortcut("n")
                 // A row at the top of today, written in at once: as Prism's ⌘N was.
                 Button("New Row in Today") { withAnimation(.snappy(duration: 0.28)) { if store?.writeAtTopOfToday() != true { NSSound.beep() } } }.keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("New To-Do") { newToDo() }.keyboardShortcut("n", modifiers: [.command, .control])
                 Button("New Note from Pasteboard") { newFromPasteboard() }.keyboardShortcut("v", modifiers: [.command, .shift])
                 Button("New River") { store?.newRiver() }.keyboardShortcut("t")
                 Button("New Query River…") { store?.queryAsk = .new }.keyboardShortcut("t", modifiers: [.command, .option])
@@ -278,13 +277,6 @@ public struct WeftMacApp: App {
         withAnimation(.snappy(duration: 0.28)) { _ = store.newNote(written: content) }
     }
 
-    /// A new note that is a thing to do: its ring before its first words.
-    private func newToDo() {
-        guard let store else { return }
-        // One kind of to-do: a ticked box, `- [ ]`, at the top of today.
-        withAnimation(.snappy(duration: 0.28)) { if !store.writeAtTopOfToday(todo: true) { NSSound.beep() } }
-    }
-
     private func today() {
         guard let store else { return }
         withAnimation(.snappy(duration: 0.28)) { store.open(name: Days.name(Date()), after: store.river.selected) }
@@ -319,11 +311,6 @@ public struct WeftMacApp: App {
     private func closeTab() {
         guard let store else { return NSApp.keyWindow?.performClose(nil) ?? () }
         if store.rivers.count > 1 { store.closeRiver(at: store.currentRiver) } else { NSApp.keyWindow?.performClose(nil) }
-    }
-
-    /// A checkbox on the rows being written in, or off them.
-    private func toggleToDo() {
-        guard let text = NoteTextView.writing, text.window?.firstResponder === text, text.run(.toggleTask) else { return NSSound.beep() }
     }
 
     /// The first line of the card chosen — the one being written in, if one is — made its title.

@@ -766,7 +766,7 @@ final class BodyLayoutManager: NSLayoutManager {
             leadBox = box.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -4, dy: -4)
             return
         }
-        Self.draw(symbol: lead.symbol, in: box, pointSize: side * (lead.isDone ? 1 : 0.92), weight: .regular, colors: lead.isDone ? [.white, theme.accent] : [lead.tint ?? theme.secondary])
+        Self.draw(symbol: lead.symbol, in: box, pointSize: side * 0.92, weight: .regular, colors: [lead.tint ?? theme.secondary])
         leadBox = box.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -4, dy: -4)
     }
 

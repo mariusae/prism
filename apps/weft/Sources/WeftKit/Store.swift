@@ -754,8 +754,7 @@ public final class GraphStore {
     /// is. A first row with nothing in it is written in rather than another
     /// made. Says whether it was.
     @discardableResult
-    /// - Parameter todo: the row a to-do, `- [ ]` — the one kind of to-do there is.
-    public func writeAtTopOfToday(todo: Bool = false) -> Bool {
+    public func writeAtTopOfToday() -> Bool {
         let day = Days.name(Date())
         open(name: day, after: river.selected)
         guard let card = river.all.first(where: { $0.title == day || Prism.linkName(path: $0.path) == day }) else { return false }
@@ -764,9 +763,8 @@ public final class GraphStore {
         draft.saveNow()
         let text = ((try? engine.read(path: card.path)) ?? nil) ?? ""
         let first = Self.firstBodyLine(of: text)
-        let empty = todo ? "- [ ]" : "-"
-        if first?.trimmingCharacters(in: .whitespaces) != empty {
-            guard (try? engine.write(path: card.path, content: LinkNote.atTop("\(empty) \n", of: text))) != nil else { return false }
+        if first?.trimmingCharacters(in: .whitespaces) != "-" {
+            guard (try? engine.write(path: card.path, content: LinkNote.atTop("- \n", of: text))) != nil else { return false }
             draft.fileChanged()
         }
         // Its first row: the one after the title, if the outline counts it.

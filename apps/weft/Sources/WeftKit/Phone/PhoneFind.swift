@@ -130,7 +130,7 @@ struct FoundRows: View {
                     tick(store)
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     changed()
-                } label: { Image(systemName: "circle").font(.system(size: 19)).foregroundStyle(Color.inkSecondary).frame(width: 28).contentShape(Rectangle()) }
+                } label: { Image(systemName: "square").font(.system(size: 19)).foregroundStyle(Color.inkSecondary).frame(width: 28).contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Done")
             }

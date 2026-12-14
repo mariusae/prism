@@ -531,7 +531,6 @@ struct CardView: View {
                 // everything under it.
                 .fixedSize(horizontal: false, vertical: true)
                 .id(isFocus ? "focus" : "note")
-                // A to-do done is set back: there, and no longer asking.
             }
         }
     }

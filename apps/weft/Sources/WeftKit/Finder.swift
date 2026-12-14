@@ -212,7 +212,7 @@ struct Finder {
         var found: [Section] = []
         let tasks = (try? store.engine.openTasks()) ?? []
         let rows = tasks.prefix(60).enumerated().map { index, task in
-            Row(id: "task:\(index)", symbol: "circle", name: inlinePlainText(text: task.text), detail: Self.pageName(task.path), path: task.path, tick: { store in
+            Row(id: "task:\(index)", symbol: "square", name: inlinePlainText(text: task.text), detail: Self.pageName(task.path), path: task.path, tick: { store in
                 _ = try? store.engine.setTask(path: task.path, row: task.row, text: task.text, done: true)
             }) { store in
                 let title = store.title(of: task.path)

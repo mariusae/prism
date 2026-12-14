@@ -312,22 +312,19 @@ public enum EditorMarks: Sendable {
 }
 
 /// What stands for a note at the head of its first line, in place of
-/// that line's bullet: a to-do's ring, or the note's icon. For a note
+/// that line's bullet: how far its checkboxes are along, or its icon. For a note
 /// shown without a title — there, its first line is where it begins.
 public struct EditorLead: Equatable {
     /// An SF Symbol's name.
     public var symbol: String
     /// Its colour; the theme's quiet one when it has none.
     public var tint: EditorColor?
-    /// Whether it is a filled mark on the accent: a to-do done.
-    public var isDone: Bool
     /// A ring in place of the symbol: how far along a checklist is, from nothing to all.
     public var progress: Double?
 
-    public init(symbol: String, tint: EditorColor? = nil, isDone: Bool = false, progress: Double? = nil) {
+    public init(symbol: String, tint: EditorColor? = nil, progress: Double? = nil) {
         self.symbol = symbol
         self.tint = tint
-        self.isDone = isDone
         self.progress = progress
     }
 }

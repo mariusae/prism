@@ -94,7 +94,7 @@ private struct ToDosView: View {
             ForEach(entry.snapshot.toDos.prefix(shown)) { toDo in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Button(intent: TickToDoIntent(id: toDo.id)) {
-                        Image(systemName: toDo.done ? "checkmark.circle.fill" : "circle")
+                        Image(systemName: toDo.done ? "checkmark.square.fill" : "square")
                             .font(.system(size: family == .systemSmall ? 15 : 17))
                             .foregroundStyle(toDo.done ? Ink.accent : Ink.secondary)
                             .widgetAccentable()
