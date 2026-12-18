@@ -188,6 +188,15 @@ enum Snapshot {
         for (index, name) in names("WEFT_GO").enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(index)) { withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) } }
         }
+        // WEFT_REACTIVATE=6: at so many seconds, what the app does when it is in front again, done; where the river is read, printed before and after.
+        if let at = Double(environment["WEFT_REACTIVATE"] ?? "") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                print("before: \(store.river.topDay ?? "-") \(String(describing: store.river.scrolled))")
+                store.engine.sync()
+                store.bringBackDue()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { print("after: \(store.river.topDay ?? "-") \(String(describing: store.river.scrolled))") }
+            }
+        }
         // WEFT_SCROLL_BENCH=600: the river read down so many steps of 100 points — up, if less than nothing — how long each
         // takes to be laid out and drawn, and how far what shows moved other than it was scrolled, printed.
         if let steps = Int(environment["WEFT_SCROLL_BENCH"] ?? "") {

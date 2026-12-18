@@ -1842,7 +1842,8 @@ public final class River: Identifiable {
     public var isTimeline: Bool { name == GraphStore.timelineRiver && query == GraphStore.timelineQuery }
     /// Days asked for that have nothing in them yet — picked in the calendar — shown all the same.
     @ObservationIgnored private var asked: Set<String> = []
-    /// The day it was when the days were last found: on another, the timeline is at today again.
+    /// The day it was when the days were last found — or, opened again, when it was
+    /// last read: on another, the timeline is at today again.
     @ObservationIgnored private var foundOn: String?
     /// Under each day, how many with nothing in them come before the next.
     private(set) var gaps: [Card.ID: Int] = [:]
@@ -2000,6 +2001,8 @@ public final class River: Identifiable {
         /// Where it was read to, and the card chosen: by the cards' spots.
         var scrolled: ScrollPlace?
         var selected: String?
+        /// The day it was read on, for the timeline: on another, it opens on today.
+        var readOn: String?
     }
 
     /// Where a river was read to: the card at the top of what showed, by
@@ -2034,8 +2037,9 @@ public final class River: Identifiable {
 
     var kept: Kept {
         Kept(id: id, name: name, cards: cards, icon: icon, color: color, query: query, hidden: hidden, opened: Array(opened), mentions: mentions,
-             // The timeline opens on today.
-             scrolled: isTimeline ? nil : scrolled, selected: isTimeline ? nil : selected.flatMap { card($0)?.spot } ?? choosing)
+             // The timeline opens where it was read, that day; on another, on today.
+             scrolled: scrolled, selected: isTimeline ? nil : selected.flatMap { card($0)?.spot } ?? choosing,
+             readOn: isTimeline ? Days.name(Date()) : nil)
     }
 
     /// For a river of every page that speaks of one: that page's path. Each
@@ -2126,6 +2130,7 @@ public final class River: Identifiable {
         opened = Set(kept.opened ?? [])
         mentions = kept.mentions
         scrolled = kept.scrolled
+        foundOn = kept.readOn
         selected = kept.selected.flatMap { spot in cards.first { $0.spot == spot }?.id }
         if selected == nil { choosing = kept.selected }
     }

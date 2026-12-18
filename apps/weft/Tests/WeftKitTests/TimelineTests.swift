@@ -65,6 +65,22 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(card(), today)
     }
 
+    /// The app closed and opened again the same day, the timeline is where it was
+    /// read; opened on another day, it is on today.
+    func testPlaceKeptTheSameDay() throws {
+        let river = store.river
+        river.scrolled = .init(spot: river.all[0].spot, offset: 30)
+        var kept = river.kept
+        let again = River(kept: kept)
+        again.take(days: [day(-5), day(-1)])
+        XCTAssertEqual(again.placeRead.flatMap { again.card($0.card) }?.title, day(-5))
+        XCTAssertEqual(again.placeRead?.into, 30)
+        kept.readOn = day(-1)
+        let later = River(kept: kept)
+        later.take(days: [day(-5), day(-1)])
+        XCTAssertEqual(later.placeRead.flatMap { later.card($0.card) }?.title, today)
+    }
+
     /// Picked in the calendar, a day with nothing in it is put where it goes, to be written in.
     func testEmptyDayGoneTo() {
         store.open(name: day(-3), after: nil)
