@@ -125,6 +125,8 @@ struct BodyStyler {
 
     static func wordsIndent(of line: BodyLine, step: CGFloat, prose: Bool, marks: EditorMarks = .handles) -> CGFloat {
         var steps = Int(line.depth) - proseShift(line, prose: prose, marks: marks)
+        // As prose, a quote's words keep their step, its bar in it: at the margin, the bar would lie on them.
+        if prose, marks != .handles, case .quote = line.kind { steps += 1 }
         if marks != .handles { return CGFloat(steps) * step }
         switch line.kind {
         case .item(let number, let done, let bullet) where done != nil || number != nil || bullet != "-": steps += 1
