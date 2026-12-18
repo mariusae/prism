@@ -87,11 +87,6 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(shown, [day(-5), day(-3), day(-1), today, day(10)])
         XCTAssertEqual(store.river.selected.flatMap { store.river.card($0) }?.title, day(-3))
         XCTAssertTrue(store.river.isTimeline)
-        // The arrows go along the days that are shown.
-        store.river.step(from: store.river.selected!, days: -1)
-        XCTAssertEqual(store.river.selected.flatMap { store.river.card($0) }?.title, day(-5))
-        store.river.step(from: store.river.selected!, days: -1)
-        XCTAssertEqual(store.river.selected.flatMap { store.river.card($0) }?.title, day(-5))
     }
 
     /// A note that is no day's opens at Home, and Back comes back to the day.

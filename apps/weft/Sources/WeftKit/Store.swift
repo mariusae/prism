@@ -1894,12 +1894,6 @@ public final class River: Identifiable {
         reveal(found[index].id, from: after)
     }
 
-    /// The day shown before one, or after it: the next up the timeline, or down.
-    func step(from id: Card.ID, days: Int) {
-        guard let index = found.firstIndex(where: { $0.id == id }), found.indices.contains(index + days) else { return }
-        reveal(found[index + days].id)
-    }
-
     func settle(on id: Card.ID?) {
         guard let id else { return }
         settleTarget = (id, (settleTarget?.tick ?? 0) + 1)

@@ -635,7 +635,8 @@ struct PhoneCard: View {
             if !river.isTimeline { drawerButton(card.folded ? "arrow.up.left.and.arrow.down.right.circle" : "arrow.down.right.and.arrow.up.left.circle", card.folded ? "Unfold" : "Fold") { fold() } }
             // Its pages to read: the reader, a tap away.
             if canRead { drawerButton("doc.richtext", "Read") { read() } }
-            if isDay {
+            // The days of the timeline are read by scrolling: no arrows between them.
+            if isDay, !river.isTimeline {
                 drawerButton("chevron.backward.circle", "The Day Before") { step(-1) }
                 drawerButton("chevron.forward.circle", "The Day After") { step(1) }
             }
@@ -782,8 +783,6 @@ struct PhoneCard: View {
     }
 
     private func step(_ days: Int) {
-        // In the timeline, the day with something in it before or after.
-        if river.isTimeline { return withAnimation(.snappy(duration: 0.28)) { river.step(from: card.id, days: days) } }
         let name = card.path.replacingOccurrences(of: "daily/", with: "").replacingOccurrences(of: ".md", with: "")
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)

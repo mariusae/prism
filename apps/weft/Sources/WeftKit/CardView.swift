@@ -423,7 +423,8 @@ struct CardView: View {
         HStack(spacing: 1) {
             // A note with no title has no title to click, to fold it.
             if !showsHeader, !card.folded { CardButton("chevron.up", help: "Fold") { fold() } }
-            if isDay {
+            // The days of the timeline are read by scrolling: no arrows between them.
+            if isDay, !river.isTimeline {
                 CardButton("chevron.left", help: "The Day Before") { step(-1) }
                 CardButton("chevron.right", help: "The Day After") { step(1) }
             }
@@ -706,8 +707,6 @@ struct CardView: View {
 
     /// The day before or after a day's card, opened just after it.
     private func step(_ days: Int) {
-        // In the timeline, the day with something in it before or after.
-        if river.isTimeline { return withAnimation(.snappy(duration: 0.28)) { river.step(from: card.id, days: days) } }
         let name = card.path.replacingOccurrences(of: "daily/", with: "").replacingOccurrences(of: ".md", with: "")
         let format = DateFormatter()
         format.calendar = Calendar(identifier: .gregorian)
