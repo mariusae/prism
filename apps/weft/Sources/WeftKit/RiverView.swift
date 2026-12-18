@@ -61,7 +61,7 @@ struct RiverView: View {
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: { frame in
                                     place(card.id, at: frame)
                                     scroll.saw(card, at: frame, in: river)
-                                    river.sawDay(card, at: frame)
+                                    if !scroll.isLanding { river.sawDay(card, at: frame) }
                                     // In sight, its tick lit: from where it is, whenever it moves —
                                     // never from being told, which a card scrolled past may not be.
                                     let seen = frame.maxY > 0 && frame.minY < sightHeight
@@ -117,6 +117,8 @@ struct RiverView: View {
                 }
             }
             .background(Color.inkPage)
+            // The timeline's own bar, the months, stands where the scroller would.
+            .scrollIndicators(river.isTimeline ? .hidden : .automatic)
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, height in sightHeight = height }
             .onScrollGeometryChange(for: CGPoint.self) { CGPoint(x: $0.contentInsets.top, y: $0.contentOffset.y) } action: { _, at in
@@ -168,6 +170,15 @@ struct RiverView: View {
             }
             // The month read, over the days: the calendar, to go to another.
             .safeAreaInset(edge: .top, spacing: 0) { if river.isTimeline { TimelineMonth(store: store, river: river) } }
+            // At the right edge, the months: dragged along, the timeline goes with it.
+            .overlay(alignment: .trailing) {
+                if river.isTimeline, placed {
+                    TimeScrubber(river: river, holding: .constant(false))
+                        .padding(.top, barDepth + 34 + 14)
+                        .padding(.bottom, 18)
+                        .padding(.trailing, 6)
+                }
+            }
             // A query river finds again whenever the graph moves, or it is asked something else.
             .task(id: "\(store.indexRevision)|\(river.query ?? "")|\(river.hidden.count)|\(river.cards.count)") { store.find(for: river) }
             // A card closed or folded: what is left is brought into sight, once it has settled.
@@ -180,7 +191,7 @@ struct RiverView: View {
             }
             .onChange(of: river.scrollTarget?.tick) { _, _ in
                 guard let target = river.scrollTarget?.card else { return }
-                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 0, near: river.isNear(target)) }
+                if river.isTimeline { return scroll.land(on: target, in: river, proxy: proxy, position: $position, top: 0, near: river.isNear(target) && !river.scrubbing) }
                 DispatchQueue.main.async {
                     withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(target, anchor: .top) }
                 }

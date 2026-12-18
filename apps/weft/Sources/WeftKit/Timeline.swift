@@ -139,6 +139,14 @@ extension River {
         read(Timeline.day(of: card.path))
     }
 
+    /// Gone to a day, and it stands at the top: it is the one read — whatever
+    /// was passed on the way, and said to be, as the days were laid out.
+    func landed(on id: Card.ID) {
+        guard isTimeline, !atTop, let card = card(id), let day = Timeline.day(of: card.path) else { return }
+        readingDay = day
+        if topDay != day { topDay = day }
+    }
+
     /// How far the timeline is scrolled: at its very top, where nothing is across it yet, the first day is the one read.
     func scrolledTo(_ y: CGFloat) {
         guard isTimeline else { return }

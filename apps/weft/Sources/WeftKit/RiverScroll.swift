@@ -31,14 +31,18 @@ final class RiverScroll {
 
     /// Counts the times a card was gone to, so that only the last of them goes on being seen to.
     private var landings = 0
+    /// Whether a card is being gone to: what passes the top on the way, laid out
+    /// at guessed heights, is not what is read.
+    private(set) var isLanding = false
 
     /// Goes to a card however far off it is, its top to stand at `top`. The cards
     /// between here and there have only a guess at their heights until they are
     /// drawn, so a jump over many comes down somewhere near: it is looked at
     /// again, and put right, until the card stands where it should.
-    func land(on id: Card.ID, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, near: Bool, done: @escaping () -> Void = {}) {
+    func land(on id: Card.ID, in river: River? = nil, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, near: Bool, done: @escaping () -> Void = {}) {
         landings += 1
         let landing = landings
+        isLanding = true
         if near { withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(id, anchor: .top) } } else { proxy.scrollTo(id, anchor: .top) }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(near ? 280 : 40))
@@ -48,7 +52,7 @@ final class RiverScroll {
                 if let stands = self.tops[id], abs(stands - top) <= 1 {
                     // Where it should be, twice over: nothing above it is moving any more.
                     still += 1
-                    if still == 1 { done() }
+                    if still == 1 { self.isLanding = false; river?.landed(on: id); done() }
                     if still > 2 { return }
                 } else if let stands = self.tops[id] {
                     still = 0
@@ -60,12 +64,17 @@ final class RiverScroll {
                 }
                 try? await Task.sleep(for: .milliseconds(40))
             }
+            if self?.landings == landing { self?.isLanding = false }
+            river?.landed(on: id)
             done()
         }
     }
 
     /// Scrolled by hand: where it was going no longer matters.
-    func letGo() { landings += 1 }
+    func letGo() {
+        landings += 1
+        isLanding = false
+    }
 
     /// The timeline, shown: on today, or where it was being read.
     func openDays(_ river: River, proxy: ScrollViewProxy, position: Binding<ScrollPosition>, top: CGFloat, done: @escaping () -> Void) {
@@ -74,7 +83,7 @@ final class RiverScroll {
             return done()
         }
         restoring = true
-        land(on: place.card, proxy: proxy, position: position, top: top - place.into, near: false) { [weak self] in
+        land(on: place.card, in: river, proxy: proxy, position: position, top: top - place.into, near: false) { [weak self] in
             self?.restoring = false
             done()
         }

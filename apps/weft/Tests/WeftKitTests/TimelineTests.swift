@@ -161,4 +161,25 @@ final class TimelineTests: XCTestCase {
         XCTAssertFalse(store.river.isTimeline)
         XCTAssertEqual(store.river.cards.map(\.path), ["notes/ada.md"])
     }
+
+    /// The bar beside the timeline: a month each, as many days as are in it; three empty months or more, folded.
+    func testScrubberMonths() {
+        let stretches = Timeline.stretches(days: ["2021-10-02", "2021-10-09", "2021-12-01", "2022-05-03", "2022-05-04", "2022-05-30"])
+        XCTAssertEqual(stretches, [
+            .month(year: 2021, month: 10, days: ["2021-10-02", "2021-10-09"]),
+            .month(year: 2021, month: 11, days: []),
+            .month(year: 2021, month: 12, days: ["2021-12-01"]),
+            .fold(months: 4),
+            .month(year: 2022, month: 5, days: ["2022-05-03", "2022-05-04", "2022-05-30"]),
+        ])
+        // Five stretches, a fold 0.6 of a month: 4.6 units, of 46 points.
+        XCTAssertEqual(Timeline.day(at: 1, in: stretches, height: 46), "2021-10-02")
+        XCTAssertEqual(Timeline.day(at: 9, in: stretches, height: 46), "2021-10-09")
+        // An empty month, or a fold, is the day before it.
+        XCTAssertEqual(Timeline.day(at: 15, in: stretches, height: 46), "2021-10-09")
+        XCTAssertEqual(Timeline.day(at: 33, in: stretches, height: 46), "2021-12-01")
+        XCTAssertEqual(Timeline.day(at: 45, in: stretches, height: 46), "2022-05-30")
+        XCTAssertEqual(Timeline.y(of: "2021-12-01", in: stretches, height: 46), 25)
+        XCTAssertEqual(Timeline.said(stretches[4]), "May 2022 · 3 days")
+    }
 }

@@ -334,6 +334,9 @@ struct RiverColumn: View {
     @State private var travelled: CGFloat = 0
     @State private var lastY: CGFloat = 0
     @State private var byHand = false
+    /// The months at the right edge of the timeline: shown as it is scrolled, or held; gone a moment after.
+    @State private var scrubberShown = false
+    @State private var scrubberHeld = false
     /// Where the river was read to, kept and gone back to.
     @State private var scroll = RiverScroll()
     @State private var position = ScrollPosition()
@@ -369,7 +372,7 @@ struct RiverColumn: View {
                             PhoneCard(store: store, river: river, card: card)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .scrollView) } action: {
                                     scroll.saw(card, at: $0, in: river, top: river.isTimeline ? 40 : 0)
-                                    river.sawDay(card, at: $0, top: 44)
+                                    if !scroll.isLanding { river.sawDay(card, at: $0, top: 44) }
                                 }
                                 .opacity(state.carry.isCarried(card.id) ? 0.45 : 1)
                                 .environment(\.cardCarry, state.carry)
@@ -392,6 +395,8 @@ struct RiverColumn: View {
                 }
             }
             .scrollDismissesKeyboard(.interactively)
+            // The timeline's own bar, the months, stands where the scroller would.
+            .scrollIndicators(river.isTimeline ? .hidden : .automatic)
             .scrollPosition($position)
             .onScrollGeometryChange(for: CGPoint.self) { CGPoint(x: $0.contentInsets.top, y: $0.contentOffset.y) } action: { _, at in
                 scroll.offset = at.y
@@ -452,6 +457,24 @@ struct RiverColumn: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
+            // At the right edge of the timeline, the months, while it is scrolled by hand: dragged along, it goes with them.
+            .overlay(alignment: .trailing) {
+                if river.isTimeline, placed, scrubberShown || scrubberHeld {
+                    TimeScrubber(river: river, holding: $scrubberHeld)
+                        .padding(.top, 64)
+                        .padding(.bottom, 96)
+                        .padding(.trailing, 4)
+                        .transition(.opacity.combined(with: .offset(x: 12)))
+                }
+            }
+            .onChange(of: byHand || scrubberHeld) { _, moving in
+                if moving { return withAnimation(.easeOut(duration: 0.18)) { scrubberShown = true } }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.6))
+                    guard !byHand, !scrubberHeld else { return }
+                    withAnimation(.easeIn(duration: 0.3)) { scrubberShown = false }
+                }
+            }
             // A card closed or folded: what is left is brought into sight, once it has settled.
             .onChange(of: river.settleTarget?.tick) { _, _ in
                 guard let target = river.settleTarget?.card else { return }
@@ -463,7 +486,7 @@ struct RiverColumn: View {
             .onChange(of: river.scrollTarget?.tick) { _, _ in
                 guard let target = river.scrollTarget?.card else { return }
                 // A day, its name clear of the month over it.
-                if river.isTimeline { return scroll.land(on: target, proxy: proxy, position: $position, top: 40, near: river.isNear(target)) }
+                if river.isTimeline { return scroll.land(on: target, in: river, proxy: proxy, position: $position, top: 40, near: river.isNear(target) && !river.scrubbing) }
                 // To the top of what shows — under the clock, not behind it.
                 let top = UnitPoint(x: 0.5, y: 0.08)
                 withAnimation(.snappy(duration: 0.24)) { proxy.scrollTo(target, anchor: top) }

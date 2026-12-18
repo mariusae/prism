@@ -1824,6 +1824,8 @@ public final class River: Identifiable {
     public var stuck: Card.ID?
     /// Asks the river's view to scroll a card to the top; moved each time.
     public var scrollTarget: (card: Card.ID, tick: Int)?
+    /// Being scrolled by the bar beside the timeline: each day gone to at once, not slid to.
+    var scrubbing = false
     /// A row gone to (Go to Row): its card, and where in what the card shows the caret goes.
     /// Taken — and put back to nothing — by the card's editor once the caret is there.
     public var goingTo: (card: Card.ID, at: Int)?

@@ -188,6 +188,10 @@ enum Snapshot {
         for (index, name) in names("WEFT_GO").enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(index)) { withAnimation(.snappy(duration: 0.28)) { store.open(name: name, after: store.river.selected) } }
         }
+        // WEFT_SCRUB=2024-07-15: the bar beside the timeline dragged to that day, at 3 seconds.
+        if let day = environment["WEFT_SCRUB"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { store.river.scrub(to: day); store.river.scrubbing = false }
+        }
         // WEFT_REACTIVATE=6: at so many seconds, what the app does when it is in front again, done; where the river is read, printed before and after.
         if let at = Double(environment["WEFT_REACTIVATE"] ?? "") {
             DispatchQueue.main.asyncAfter(deadline: .now() + at) {
