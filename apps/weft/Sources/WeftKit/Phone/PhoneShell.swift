@@ -11,7 +11,21 @@ final class PhoneState {
     /// Whether a note is being found, over the river: ⌘K.
     var finds = false
     /// Whether the river has slid away to show the Rivers page under it.
+    /// Where the rivers stand beside the river, asking this shows them there.
     var showsRivers = false
+    /// Whether the window is wide enough for the rivers to stand beside the
+    /// river, as a sidebar: an iPhone Duo opened, on its side, or an iPad.
+    var riversBeside = false
+    /// Whether the rivers beside the river are shown, or put away.
+    var sidebarShown = true
+
+    /// The rivers, shown or put away: beside the river where there is room, else under it.
+    func toggleRivers() {
+        if riversBeside { sidebarShown.toggle() } else { showsRivers.toggle() }
+    }
+
+    /// Whether the rivers are in sight.
+    var riversShown: Bool { riversBeside ? sidebarShown : showsRivers }
     /// Whether the river shown is seen whole: its cards as tiles.
     var showsCards = false
     var showsSettings = false
@@ -58,6 +72,13 @@ struct PhoneShell: View {
 
     /// How wide a window is, at least, to be read beside.
     static let twoPanes: CGFloat = 600
+    /// How wide the rivers are, beside the river.
+    static let sidebarWidth: CGFloat = 280
+
+    /// Whether the rivers stand beside the river in a window of this size:
+    /// on its side, wide, and tall enough to be no phone turned — an iPhone
+    /// Duo opened (867 × 635) or an iPad, not an iPhone on its side (956 × 440).
+    static func riversBeside(_ size: CGSize) -> Bool { size.width > size.height && size.width >= 800 && size.height >= 560 }
 
     var body: some View {
         Group {
@@ -90,7 +111,17 @@ struct PhoneShell: View {
 
     private var shell: some View {
         GeometryReader { room in
-            let width = room.size.width
+            let beside = Self.riversBeside(room.size)
+            let sidebar = beside && state.sidebarShown ? Self.sidebarWidth : 0
+            let width = room.size.width - sidebar
+            HStack(spacing: 0) {
+            // Wide, and on its side: every river, standing beside the river, as an iPad's sidebar.
+            if sidebar > 0 {
+                StartPage(store: store, state: state)
+                    .frame(width: sidebar - 1)
+                    .transition(.move(edge: .leading))
+                Rectangle().fill(Color.inkRule).frame(width: 1).ignoresSafeArea()
+            }
             ZStack {
                 (Color.inkPage).ignoresSafeArea()
                 // Under the river: every river, to choose one — shown as the river slides away.
@@ -108,6 +139,20 @@ struct PhoneShell: View {
                     .offset(x: (state.showsRivers ? width + 14 : 0) + state.swipe)
                     .allowsHitTesting(!state.showsRivers)
             }
+            .frame(width: width)
+            }
+            .onChange(of: beside, initial: true) { _, now in
+                state.riversBeside = now
+                // Room for the rivers beside it: they are there, and not under it.
+                if now { state.showsRivers = false }
+            }
+            // Asked for where they stand beside the river: shown there.
+            .onChange(of: state.showsRivers) { _, shown in
+                if shown, state.riversBeside {
+                    state.showsRivers = false
+                    withAnimation(.snappy(duration: 0.3)) { state.sidebarShown = true }
+                }
+            }
             // A card carried anywhere over the river shown: one place for all of it, whichever river that is.
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { state.carry.origin = $0 }
             #if DEBUG
@@ -117,7 +162,7 @@ struct PhoneShell: View {
             .onDrop(of: [PhoneCardMove.type], delegate: PhoneCardMove(store: store, carry: state.carry))
             // In from the left edge, as anywhere on the phone: the river slides away, and every river is under it.
             .overlay(alignment: .leading) {
-                if !state.showsRivers {
+                if !state.showsRivers, !beside {
                     Color.clear.frame(width: 18).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
                             .updating($edgeDragging) { _, now, _ in now = true }
@@ -608,8 +653,8 @@ struct PhoneBar: View {
                         .modifier(RailLight(lit: homeLit))
                         .contentShape(Circle())
                 }
-                railButton("sidebar.left", "Rivers", lit: state.showsRivers) {
-                    withAnimation(.snappy(duration: 0.3)) { state.showsRivers.toggle() }
+                railButton("sidebar.left", "Rivers", lit: state.riversShown) {
+                    withAnimation(.snappy(duration: 0.3)) { state.toggleRivers() }
                 }
                 railButton("magnifyingglass", "Find") { state.find() }
                 new(inPill: true)

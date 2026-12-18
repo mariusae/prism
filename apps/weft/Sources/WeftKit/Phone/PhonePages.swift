@@ -19,7 +19,8 @@ struct StartPage: View {
     private func done() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         typed = ""
-        withAnimation(.snappy(duration: 0.3)) { state.showsRivers = false }
+        // Beside the river, they stay: the river chosen is shown beside them.
+        if !state.riversBeside { withAnimation(.snappy(duration: 0.3)) { state.showsRivers = false } }
     }
     /// What the page opens with typed — "is:task", from the to-dos widget.
     static let seedKey = "WeftStartSeed"
@@ -79,11 +80,13 @@ struct StartPage: View {
             .padding(.horizontal, 16)
             .frame(height: 48)
             .glassEffect(.regular.interactive(), in: .capsule)
-            Button { done() } label: { Image(systemName: "chevron.forward").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48) }
-                .accessibilityLabel("Back to \(store.title(of: store.river))")
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .foregroundStyle(Color.inkAccent)
+            if !state.riversBeside {
+                Button { done() } label: { Image(systemName: "chevron.forward").font(.system(size: 17, weight: .semibold)).frame(width: 48, height: 48) }
+                    .accessibilityLabel("Back to \(store.title(of: store.river))")
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .foregroundStyle(Color.inkAccent)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 6)
